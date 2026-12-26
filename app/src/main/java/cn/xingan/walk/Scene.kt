@@ -1,0 +1,115 @@
+package cn.xingan.walk
+
+import android.view.View
+import android.content.Context
+import android.graphics.*
+
+val ink=Color.parseColor("#132F30")
+val pine=Color.parseColor("#006653")
+val mint=Color.parseColor("#CFF3D7")
+val sand=Color.parseColor("#F6F6EF")
+val orange=Color.parseColor("#FFB94C")
+
+class Scene(c:Context):View(c) {
+    var camera=false
+    var demo=false
+    var boxes=listOf<Box>()
+    var guide=true
+    var shift=0f
+    private val pen=Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(c:Canvas){
+        val w=width.toFloat(); val h=height.toFloat(); val d=resources.displayMetrics.density
+        fun color(v:Int){ pen.style=Paint.Style.FILL;pen.color=v }
+        fun rect(x:Float,y:Float,a:Float,b:Float,v:Int){color(v);c.drawRect(x,y,a,b,pen)}
+        fun dot(x:Float,y:Float,r:Float,v:Int){color(v);c.drawCircle(x,y,r,pen)}
+        fun line(x:Float,y:Float,a:Float,b:Float,v:Int,s:Float){
+            color(v);pen.strokeWidth=s;pen.strokeCap=Paint.Cap.ROUND;c.drawLine(x,y,a,b,pen)
+        }
+        fun poly(v:Int,vararg xy:Float){
+            val path=Path();path.moveTo(xy[0],xy[1]); for(i in 2 until xy.size step 2)path.lineTo(xy[i],xy[i+1])
+            path.close();color(v);c.drawPath(path,pen)
+        }
+        if(!camera) {
+            c.drawColor(0xffd6eee9.toInt())
+            c.save()
+            val z=minOf(w/340f,h/255f)
+            c.translate(w/2,h*.55f);c.scale(z,z)
+            val leaf=0xff388675.toInt();val light=0xff91c59a.toInt();val moss=0xffb5d690.toInt()
+            val cream=0xfffff8dc.toInt();val road=0xfff1dcc0.toInt()
+            dot(59f,-58f,34f,0xffffbf52.toInt())
+            for (i in listOf(-88f,100f,14f)){
+                line(i-13,-70+i/5,i+12,-70+i/5,cream,6f);dot(i,-74+i/5,6f,cream)
+            }
+            rect(-220f,0f,220f,500f,light)
+            for(i in -2..2){
+                val x=i*51f
+                val y=if (i==0)-48f else -31f
+                rect(x-24,y,x+24,4f,cream)
+                rect(x-26,y-4,x+26,y,0xffcd8658.toInt())
+                for(j in -1..1) for(k in 0..1)rect(x+j*13-3,y+6+k*12,x+j*13+3,y+14+k*12,leaf)
+            }
+            poly(0xffcd8658.toInt(),-29f,-51f,0f,-65f,29f,-51f)
+            dot(0f,-53f,5f,cream)
+            rect(-6f,-12f,6f,4f,ink)
+            for(sign in listOf(-1f,1f)){
+                c.save();c.scale(sign,1f)
+                for(i in 0..6) {
+                    val x=38+i*26f;val y=7+i*5f;val radius=12+i*4f
+                    line(x,y,x,y-radius*2.8f,pine,radius*.19f)
+                    dot(x,y-radius*2.6f,radius,if(i%2==0)leaf else pine)
+                    dot(x-radius*.4f,y-radius*3,radius*.7f,if(i%2==0)light else leaf)
+                    dot(x+13,y,12+i*1f,if(i%2==0)moss else light)
+                }
+                c.restore()
+            }
+            poly(road,-20f,3f,20f,3f,550f,400f,-550f,400f)
+            for(s in listOf(-1f,1f)){
+                line(s*20,4f,s*360,258f,cream,3f)
+                val a=88f*s
+                line(a,40f,a,-25f,ink,3f);line(a,-25f,a-9*s,-25f,ink,3f);dot(a-9*s,-20f,4f,cream)
+            }
+            for(i in 0..3) line(-13f-i*6f,12f+i*i*9,13f+i*6f,12f+i*i*9,0xffdfc6ac.toInt(),1f)
+            c.save();c.translate(-25f,38f);c.scale(.78f,.78f)
+            color(0x28132f30);c.drawOval(-22f,48f,30f,55f,pen)
+            line(0f,0f,14f,22f,ink,9f);line(14f,22f,24f,44f,ink,7f)
+            line(1f,1f,-5f,28f,pine,9f);line(-5f,28f,-17f,47f,pine,7f)
+            line(-18f,48f,-10f,48f,ink,5f);line(24f,45f,32f,45f,ink,5f)
+            dot(6f,-44f,10f,0xffcf8352.toInt());dot(2f,-49f,10f,ink)
+            line(5f,-29f,-15f,-14f,orange,8f);line(-15f,-14f,-21f,-6f,orange,7f)
+            line(5f,-30f,0f,-2f,orange,21f)
+            line(-5f,-28f,-8f,-12f,pine,14f)
+            line(6f,-26f,18f,-12f,0xffda6b39.toInt(),8f);line(18f,-12f,30f,-23f,0xffda6b39.toInt(),6f)
+            c.restore()
+            c.restore()
+            val bx=if(demo)shift*w else w*.78f
+            c.save();c.translate(bx,h*.78f);c.scale(z,z)
+            for(x in listOf(-23f,23f)){
+                color(ink);pen.style=Paint.Style.STROKE;pen.strokeWidth=3f;c.drawCircle(x,0f,14f,pen)
+            }
+            val frame=0xffd65b32.toInt()
+            line(-23f,0f,0f,0f,frame,3f);line(0f,0f,-8f,-23f,frame,3f);line(-23f,0f,-6f,-16f,frame,3f)
+            line(-6f,-16f,15f,-16f,frame,3f);line(0f,0f,15f,-16f,frame,3f);line(23f,0f,12f,-29f,ink,3f)
+            line(11f,-29f,19f,-29f,ink,3f);line(-13f,-24f,-4f,-24f,ink,4f);dot(0f,0f,3f,ink)
+            c.restore()
+        }
+        if((camera||demo)&&guide){
+            val x=w*.25f;val y=h*.4f
+            color(0x2025d99d);c.drawRect(x,y,w-x,h,pen)
+            pen.style=Paint.Style.STROKE;pen.strokeWidth=1.6f*d;pen.color=0xddffffff.toInt()
+            pen.pathEffect=DashPathEffect(floatArrayOf(7*d,5*d),0f)
+            c.drawRect(x,y,w-x,h,pen);pen.pathEffect=null
+            for(b in boxes){
+                val col=if(b.inLane)orange else mint
+                pen.style=Paint.Style.STROKE;pen.strokeWidth=2*d;pen.color=col
+                c.drawRoundRect(b.l*w,b.t*h,b.r*w,b.b*h,5*d,5*d,pen)
+                val txt=b.name+" "+(100*b.score).toInt()+"%"
+                pen.textSize=12*d
+                val tw=pen.measureText(txt)+12*d
+                val l=(b.l*w).coerceAtMost(w-tw);val t=(b.t*h-23*d).coerceAtLeast(0f)
+                color(col);c.drawRoundRect(l,t,l+tw,t+22*d,5*d,5*d,pen)
+                color(ink);c.drawText(txt,l+6*d,t+16*d,pen)
+                dot((b.l+b.r)/2*w,b.b*h,4*d,col)
+            }
+        }
+    }
+}
