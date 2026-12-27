@@ -102,7 +102,7 @@ class Scene(c:Context):View(c) {
                 val col=if(b.inLane)orange else mint
                 pen.style=Paint.Style.STROKE;pen.strokeWidth=2*d;pen.color=col
                 c.drawRoundRect(b.l*w,b.t*h,b.r*w,b.b*h,5*d,5*d,pen)
-                val txt=b.name+" "+(100*b.score).toInt()+"%"
+                val txt=if(demo) "模拟自行车" else b.name+" "+(100*b.score).toInt()+"%"
                 pen.textSize=12*d
                 val tw=pen.measureText(txt)+12*d
                 val l=(b.l*w).coerceAtMost(w-tw);val t=(b.t*h-23*d).coerceAtLeast(0f)

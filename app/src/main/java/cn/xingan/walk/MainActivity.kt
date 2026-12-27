@@ -52,7 +52,9 @@ class MainActivity: ComponentActivity(), SensorEventListener {
     private lateinit var alarm:TextView
     private lateinit var guide:TextView
     private lateinit var foot:TextView
-    private val screenWidth get()=resources.displayMetrics.widthPixels
+    // Older software-rendered emulators cannot reliably composite a camera TextureView.
+    private val softwarePreview=Build.HARDWARE in listOf("ranchu","goldfish")
+    private lateinit var frames:ImageView
     private fun dp(x:Int)=(x*resources.displayMetrics.density).roundToInt()
     private val wide=ViewGroup.LayoutParams.MATCH_PARENT
     private val wrap=ViewGroup.LayoutParams.WRAP_CONTENT
@@ -96,6 +98,8 @@ class MainActivity: ComponentActivity(), SensorEventListener {
             scaleType=PreviewView.ScaleType.FILL_CENTER
         }
         panel.addView(preview,FrameLayout.LayoutParams(wide,wide))
+        frames=ImageView(this).apply {scaleType=ImageView.ScaleType.CENTER_CROP}
+        panel.addView(frames,FrameLayout.LayoutParams(wide,wide))
         scene=Scene(this)
         panel.addView(scene,FrameLayout.LayoutParams(wide,wide))
         status=label("",12,Color.WHITE,true).apply{
@@ -143,6 +147,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         handler.removeCallbacksAndMessages(null)
         vibrator?.cancel();sensors.unregisterListener(this)
         provider?.unbindAll();preview.visibility=View.INVISIBLE
+        frames.setImageDrawable(null)
         gate.reset();scene.camera=false;scene.demo=false;scene.boxes=emptyList();scene.invalidate()
         guide.visibility=View.GONE;alarm.visibility=View.GONE
         title.text="出发前，先看路"
@@ -218,28 +223,35 @@ class MainActivity: ComponentActivity(), SensorEventListener {
     private fun bind(id:Int){
         try{
             val viewPort=preview.viewPort ?: run{handler.postDelayed({if(id==token)bind(id)},120);return}
-            val view=Preview.Builder().build().apply{setSurfaceProvider(preview.surfaceProvider)}
+            val group=UseCaseGroup.Builder().setViewPort(viewPort)
+            if(!softwarePreview) {
+                group.addUseCase(Preview.Builder().build().apply{setSurfaceProvider(preview.surfaceProvider)})
+            }
             val analyzer=ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .setTargetResolution(android.util.Size(640,480)).build()
+                .setTargetResolution(if(softwarePreview) android.util.Size(320,240) else android.util.Size(640,480)).build()
             analyzer.setAnalyzer(worker){frame->
                 try{
                     if(id!=token)return@setAnalyzer
                     val time=SystemClock.elapsedRealtime()
-                    if(time-previousTime<85)return@setAnalyzer
+                    if(time-previousTime < (if(softwarePreview) 220 else 85))return@setAnalyzer
                     previousTime=time
                     val bmp=Vision.upright(frame)
                     try{
                         val dim=Vision.dark(bmp)
                         if(detector==null) detector=Vision(applicationContext)
                         val found=if(dim) emptyList() else detector!!.detect(bmp,time)
-                        runOnUiThread{if(id==token)present(time,found,dim)}
-                    }finally {bmp.recycle()}
+                        runOnUiThread{
+                            if(id==token){
+                                if(softwarePreview)frames.setImageBitmap(bmp)
+                                present(time,found,dim)
+                            }
+                        }
+                    }finally {if(!softwarePreview)bmp.recycle()}
                 }catch(e:Throwable){runOnUiThread{error(id,e)}}
                 finally {frame.close()}
             }
-            val group=UseCaseGroup.Builder().setViewPort(viewPort).addUseCase(view).addUseCase(analyzer).build()
-            provider!!.bindToLifecycle(this,CameraSelector.DEFAULT_BACK_CAMERA,group)
+            provider!!.bindToLifecycle(this,CameraSelector.DEFAULT_BACK_CAMERA,group.addUseCase(analyzer).build())
         }catch(e:Exception){error(id,e)}
     }
     private fun error(id:Int,e:Throwable){
