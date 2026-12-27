@@ -1,6 +1,10 @@
 package cn.xingan.walk
 
 import android.Manifest
+import android.content.Intent
+import android.provider.Settings
+import android.app.NotificationManager
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -31,6 +35,88 @@ class MainActivity: ComponentActivity(), SensorEventListener {
     private var live=false
     private var demo=false
     private var photo=false
+    private lateinit var guardButton:TextView
+    private lateinit var photoButton:TextView
+    private var guarded=false
+    private var launchGuard=false
+    private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){grants->
+        if(grants.values.all{it}){
+            launchGuard=true
+            if(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))startGuard()
+        }else Toast.makeText(this,"后台守护需要相机和通知权限",Toast.LENGTH_LONG).show()
+    }
+    private val refresh=object:Runnable{
+        override fun run(){
+            if(guarded!=Guard.running){
+                guarded=Guard.running
+                idle()
+            }
+            if(guarded)showGuard()
+            handler.removeCallbacks(this);handler.postDelayed(this,600)
+        }
+    }
+    private fun showGuard(){
+        title.text="后台守护中"
+        subtitle.text="可切换应用，锁屏或停止守护后关闭相机。"
+        primary.text="停止守护";primary.background=bg(0xff9d3622.toInt(),17)
+        status.text="后置相机 · 运行中";foot.text=Guard.state
+        test.text="延时测试";badge.text="守护设置"
+        for(b in listOf(photoButton,replay)){b.isEnabled=false;b.alpha=.44f}
+        guardButton.text="守护设置  ·  "+(if(Settings.canDrawOverlays(this))"悬浮窗" else "系统通知")
+    }
+    private fun startGuard(){
+        launchGuard=false
+        if(Guard.running)return
+        val nm=getSystemService(NotificationManager::class.java)
+        Guard.channels(nm)
+        if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(Guard.LIVE).importance==0||
+            (!Settings.canDrawOverlays(this)&&nm.getNotificationChannel(Guard.ALERT).importance==0)){
+            Toast.makeText(this,"请先允许守护状态和障碍弹窗通知",Toast.LENGTH_LONG).show()
+            runCatching{startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))}
+            return
+        }
+        idle()
+        runCatching{startForegroundService(Intent(this,Guard::class.java))}
+            .onFailure{Toast.makeText(this,"启动失败，请检查相机与通知权限",Toast.LENGTH_LONG).show()}
+    }
+    private fun guardOptions(){
+        if(live||demo||photo)return
+        Guard.channels(getSystemService(NotificationManager::class.java))
+        val has=Settings.canDrawOverlays(this)
+        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(12),dp(24),0)}
+        box.addView(label("切换应用后继续使用后置相机，仅在本机分析。锁屏或从通知栏停止。",15))
+        box.addView(label("守护时弹窗并振动，受系统设置限制。疑似台阶为实验提示，条纹也可能误报。",14,pine).apply{setPadding(0,dp(10),0,dp(6))})
+        box.addView(CheckBox(this).apply{
+            text="点按提醒返回行安";isChecked=prefs.getBoolean("jump",true)
+            setOnCheckedChangeListener{_,v->prefs.edit().putBoolean("jump",v).apply()}
+        })
+        box.addView(label(if(has)"已开启悬浮窗，可跨应用显示。" else "当前用系统通知，请允许横幅。也可授权悬浮窗。",14))
+        box.addView(button(if(has)"管理悬浮窗权限" else "开启悬浮窗（可选）"){
+            runCatching{startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+packageName)))}
+                .onFailure{Toast.makeText(this,"请在系统设置中开启悬浮窗",Toast.LENGTH_SHORT).show()}
+        },lp(wide,dp(43)).apply{topMargin=dp(8)})
+        box.addView(button("管理通知和振动"){
+            Guard.channels(getSystemService(NotificationManager::class.java))
+            runCatching{startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE,packageName).putExtra(Settings.EXTRA_CHANNEL_ID,Guard.ALERT))}
+        },lp(wide,dp(43)).apply{topMargin=dp(6)})
+        val dialog=android.app.AlertDialog.Builder(this).setTitle("后台守护")
+            .setView(ScrollView(this).apply{addView(box)})
+            .setNegativeButton("关闭",null)
+        if(!Guard.running)dialog.setNeutralButton("试弹窗"){_,_->
+            val nm=getSystemService(NotificationManager::class.java)
+            if(!Settings.canDrawOverlays(this) && (!nm.areNotificationsEnabled() || nm.getNotificationChannel(Guard.ALERT).importance==0)){
+                Toast.makeText(this,"请先允许悬浮窗或开启通知",Toast.LENGTH_LONG).show()
+            }else startService(Intent(this,Guard::class.java).setAction(Guard.PREVIEW))
+        }
+        if(!Guard.running)dialog.setPositiveButton("开启守护"){_,_->
+            val asks=mutableListOf(Manifest.permission.CAMERA)
+            if(Build.VERSION.SDK_INT>=33)asks+=Manifest.permission.POST_NOTIFICATIONS
+            val needed=asks.filter{checkSelfPermission(it)!=PackageManager.PERMISSION_GRANTED}
+            if(needed.isEmpty())startGuard() else permissions.launch(needed.toTypedArray())
+        }
+        dialog.show()
+    }
     private val prefs by lazy { getSharedPreferences("walk",MODE_PRIVATE) }
     private var mode=0
     private val pick=registerForActivityResult(ActivityResultContracts.OpenDocument()){uri->
@@ -92,7 +178,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         head.addView(ImageView(this).apply{setImageResource(R.drawable.mark)},lp(dp(36),dp(36)))
         head.addView(label("  行安",23,ink,true),lp(0,wrap,1f))
         mode=prefs.getInt("alert",0)
-        badge=button("提醒设置"){options()}.apply{setPadding(dp(14),dp(10),dp(14),dp(10))}
+        badge=button("提醒设置"){if(Guard.running)guardOptions() else options()}.apply{setPadding(dp(14),dp(10),dp(14),dp(10))}
         head.addView(badge)
         root.addView(head,lp(wide,dp(44)))
         title=label("",25,ink,true)
@@ -126,28 +212,33 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         foot=label("",13,0xff47635e.toInt()).apply{gravity=Gravity.CENTER}
         root.addView(foot,lp(wide,dp(52)))
         primary=button("",true){
-            if(live||demo||photo)idle()
+            if(Guard.running)stopService(Intent(this,Guard::class.java))
+            else if(live||demo||photo)idle()
             else if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED) begin()
             else cameraPermission.launch(Manifest.permission.CAMERA)
         }
-        root.addView(primary,lp(wide,dp(56)))
+        root.addView(primary,lp(wide,dp(51)))
+        guardButton=button("后台守护  ·  切换应用后继续检测"){guardOptions()}
+        root.addView(guardButton,lp(wide,dp(43)).apply{topMargin=dp(8)})
         val row=LinearLayout(this)
         replay=button("模拟演示"){simulate()}
-        test=button("测试提醒"){warn("测试")}
-        row.addView(button("照片检测"){
+        test=button("测试提醒"){if(Guard.running)startService(Intent(this,Guard::class.java).setAction(Guard.TEST)) else warn("测试")}
+        photoButton=button("照片检测"){
             idle()
             try{pick.launch(arrayOf("image/*"))}catch(e:android.content.ActivityNotFoundException){idle("未找到系统选图工具")}
-        },lp(0,wide,1f))
+        }
+        row.addView(photoButton,lp(0,wide,1f))
         row.addView(replay,lp(0,wide,1f).apply{rightMargin=dp(7);leftMargin=dp(7)})
         row.addView(test,lp(0,wide,1f))
         root.addView(row,lp(wide,dp(47)).apply{topMargin=dp(10)})
         root.addView(label("请在安全处停步操作，未提醒也要留意路况",12,0xff536861.toInt()).apply{gravity=Gravity.CENTER},lp(wide,dp(38)))
         idle()
     }
-    override fun onResume(){super.onResume();if(pending) begin()}
+    override fun onResume(){super.onResume();handler.removeCallbacks(refresh);refresh.run()
+        if(launchGuard)startGuard() else if(pending && !Guard.running)begin()}
     override fun onPause(){
         if(live||demo||photo||alarm.visibility==View.VISIBLE) idle()
-        super.onPause()
+        handler.removeCallbacks(refresh);super.onPause()
     }
     override fun onDestroy(){
         worker.execute {detector?.close();detector=null}
@@ -158,13 +249,17 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         frames.scaleType=ImageView.ScaleType.CENTER_CROP;scene.photoRatio=0f
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         handler.removeCallbacksAndMessages(null)
+        if(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))handler.postDelayed(refresh,600)
+        guardButton.visibility=View.VISIBLE
+        guardButton.text="后台守护  ·  切换应用后继续检测"
+        for(b in listOf(photoButton,replay)){b.isEnabled=true;b.alpha=1f}
         vibrator?.cancel();sensors.unregisterListener(this)
-        provider?.unbindAll();preview.visibility=View.INVISIBLE
+        if(!Guard.running)provider?.unbindAll();provider=null;preview.visibility=View.INVISIBLE
         frames.setImageDrawable(null);status.visibility=View.VISIBLE
         gate.reset();scene.camera=false;scene.demo=false;scene.boxes=emptyList();scene.invalidate()
         guide.visibility=View.GONE;alarm.visibility=View.GONE
         title.text="出发前，先看路"
-        subtitle.text="识别前方行人和自行车，提醒你抬头。"
+        subtitle.text="识别行人、车辆等 12 类目标，试测疑似台阶。"
         badge.text="提醒设置";badge.isEnabled=true;status.text=message
         primary.text="开启后置相机";primary.background=bg(pine,17)
         replay.text="模拟演示";test.text="测试提醒"
@@ -180,7 +275,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         handler.removeCallbacks(clearAlarm);handler.postDelayed(clearAlarm,1500)
     }
     private fun simulate(){
-        idle();demo=true;scene.demo=true;scene.guide=true;guide.text="隐藏框";guide.visibility=View.VISIBLE
+        idle();guardButton.visibility=View.GONE;demo=true;scene.demo=true;scene.guide=true;guide.text="隐藏框";guide.visibility=View.VISIBLE
         title.text="路边停车，还是挡路？";subtitle.text="模拟数据演示，未调用摄像头。"
         badge.text="模拟演示";badge.isEnabled=false;primary.text="结束演示";replay.text="重新演示"
         var i=0
@@ -215,7 +310,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         if(live||demo||photo)return
         val has=vibrator?.hasVibrator()==true
         val choices=if(has)arrayOf("振动和文字","仅文字","仅振动") else arrayOf("仅文字（本机无振动器）")
-        android.app.AlertDialog.Builder(this).setTitle("提醒方式")
+        android.app.AlertDialog.Builder(this).setTitle("前台提醒方式")
             .setSingleChoiceItems(choices,if(has)mode else 0){dialog,i->
                 mode=if(has)i else 1
                 prefs.edit().putInt("alert",mode).apply()
@@ -224,7 +319,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
             .setPositiveButton("测试当前方式"){_,_->warn("测试")}.show()
     }
     private fun readPhoto(uri:android.net.Uri){
-        idle();photo=true
+        idle();guardButton.visibility=View.GONE;photo=true
         val id=token
         scene.camera=true;scene.guide=true;scene.invalidate()
         frames.scaleType=ImageView.ScaleType.FIT_CENTER
@@ -246,9 +341,9 @@ class MainActivity: ComponentActivity(), SensorEventListener {
                     title.text="识别到 "+boxes.size+" 个目标"
                     val active=boxes.count{it.inLane}
                     badge.text="照片检测"
-                    subtitle.text=if(boxes.isEmpty()) "未检出行人或自行车，仍需留意路况。" else
-                        "行人 "+boxes.count{it.kind=="person"}+"  ·  自行车 "+boxes.count{it.kind=="bicycle"}+"  ·  区域内 "+active
-                    foot.text="虚线框为判断区域，照片不会触发提醒"
+                    subtitle.text=if(boxes.isEmpty()) "未检出目标，仍需留意路况。" else
+                        boxes.groupingBy{it.name}.eachCount().entries.joinToString("  "){it.key+" "+it.value}+"  ·  区域内 "+active
+                    foot.text=if(boxes.any{it.kind=="steps"})"台阶为实验判断，条纹可能误报" else "虚线框为判断区域，照片不会触发提醒"
                 }}
             }catch(e:Throwable){
                 runOnUiThread{if(id==token)idle("无法读取图片，请重选")}
@@ -256,7 +351,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         }
     }
     private fun begin(){
-        idle();live=true;scene.camera=true;scene.guide=true;scene.invalidate()
+        idle();guardButton.visibility=View.GONE;live=true;scene.camera=true;scene.guide=true;scene.invalidate()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         count=0;flatSince=0;darkSince=0;lastUI=SystemClock.elapsedRealtime()
         guide.visibility=View.VISIBLE;guide.text="隐藏框";preview.visibility=View.VISIBLE

@@ -17,8 +17,22 @@ class Vision(context:Context): AutoCloseable {
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("efficientdet_lite0.tflite").build())
             .setRunningMode(RunningMode.VIDEO)
             .setScoreThreshold(.5f).setMaxResults(12)
-            .setCategoryAllowlist(listOf("person","bicycle")).build())
+            .setCategoryAllowlist(targets.keys.toList()).build())
     fun detect(bmp:Bitmap, time:Long):List<Box> {
+        // Average 4x4 samples to suppress texture before estimating step edges.
+        val sw=Steps.W*4
+        val sh=Steps.H*4
+        val small=Bitmap.createScaledBitmap(bmp,sw,sh,true)
+        val pixels=IntArray(sw*sh)
+        small.getPixels(pixels,0,sw,0,0,sw,sh)
+        if(small!==bmp)small.recycle()
+        val gray=IntArray(Steps.W*Steps.H)
+        for(y in 0 until sh)for(x in 0 until sw){
+            val c=pixels[y*sw+x]
+            gray[(y/4)*Steps.W+x/4]+=Color.red(c)*3+Color.green(c)*6+Color.blue(c)
+        }
+        for(i in gray.indices)gray[i]/=160
+        val stairs=Steps.find(gray)
         val image=BitmapImageBuilder(bmp).build()
         val w=bmp.width.toFloat();val h=bmp.height.toFloat()
         try {
@@ -27,7 +41,7 @@ class Vision(context:Context): AutoCloseable {
                 val b=d.boundingBox()
                 Box(cat.categoryName(),(b.left/w).coerceIn(0f,1f),(b.top/h).coerceIn(0f,1f),
                     (b.right/w).coerceIn(0f,1f),(b.bottom/h).coerceIn(0f,1f),cat.score())
-            }
+            } + listOfNotNull(stairs)
         } finally { image.close() }
     }
     override fun close()=engine.close()

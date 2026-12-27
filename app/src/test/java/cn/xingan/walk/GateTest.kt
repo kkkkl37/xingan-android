@@ -27,11 +27,26 @@ class GateTest {
     @Test fun reset(){frame(0,mid);frame(100,mid);g.reset();assertNull(frame(200,mid))}
     @Test fun baseline(){assertEquals(mid,g.step(0,listOf(mid),true))}
     @Test fun ignoreWeakAndUnknown(){
-        repeat(8){assertNull(frame(it*90,human.copy(score=.4f),mid.copy(kind="car")))}
+        repeat(8){assertNull(frame(it*90,human.copy(score=.4f),mid.copy(kind="unknown")))}
     }
     @Test fun neverCombineDifferentTracks(){
         val left=mid.copy(l=.25f,r=.38f)
         val right=mid.copy(l=.62f,r=.75f)
         assertNull(frame(0,left));assertNull(frame(90,left));assertNull(frame(180,right))
     }
+
+    @Test fun allClasses(){
+        for(kind in targets.keys+"steps"){
+            g.reset()
+            val b=mid.copy(kind=kind)
+            assertNull(frame(0,b));assertNull(frame(100,b));assertEquals(b,frame(200,b))
+        }
+    }
+    @Test fun flatFloor(){assertNull(Steps.find(IntArray(64*112){129}))}
+    @Test fun oneEdge(){assertNull(Steps.find(IntArray(64*112){if(it/64>60)210 else 10}))}
+    @Test fun repeatedEdges(){
+        val candidate=Steps.find(IntArray(64*112){if((it/64)%12<6)180 else 40})
+        assertEquals("steps",candidate?.kind)
+    }
+    @Test fun narrowStripes(){assertNull(Steps.find(IntArray(64*112){if(it%64<20 && (it/64)%12<6)180 else 40}))}
 }

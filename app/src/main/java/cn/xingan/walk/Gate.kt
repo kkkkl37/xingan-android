@@ -5,7 +5,7 @@ import kotlin.math.min
 
 data class Box(val kind:String, val l:Float, val t:Float, val r:Float, val b:Float, val score:Float=1f) {
     val inLane get() = (l+r)/2 in .25f.. .75f && b in .4f..1f
-    val name get() = if(kind=="person") "行人" else "自行车"
+    val name get() = if(kind=="steps") "疑似台阶" else targets[kind]?:"其他"
     fun iou(o:Box):Float {
         val inter = max(0f,min(r,o.r)-max(l,o.l))*max(0f,min(b,o.b)-max(t,o.t))
         return inter / max(.00001f,(r-l)*(b-t)+(o.r-o.l)*(o.b-o.t)-inter)
@@ -24,7 +24,7 @@ class Gate {
     fun step(time:Long, input:List<Box>,single:Boolean=false):Box? {
         if(time<=previous) return null
         previous=time
-        val boxes=input.filter{it.score>=.5f && it.kind in setOf("person","bicycle")}
+        val boxes=input.filter{it.score>=.5f && (it.kind in targets || it.kind=="steps")}
         tracks.removeAll{time-it.seen>800}
         val assigned=mutableMapOf<Track,Int>()
         val links=tracks.flatMap { tr -> boxes.mapIndexedNotNull { i,b ->
