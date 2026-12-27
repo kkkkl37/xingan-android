@@ -16,9 +16,15 @@ class Scene(c:Context):View(c) {
     var boxes=listOf<Box>()
     var guide=true
     var shift=0f
+    var photoRatio=0f
     private val pen=Paint(Paint.ANTI_ALIAS_FLAG)
     override fun onDraw(c:Canvas){
-        val w=width.toFloat(); val h=height.toFloat(); val d=resources.displayMetrics.density
+        val d=resources.displayMetrics.density
+        var w=width.toFloat();var h=height.toFloat()
+        if(photoRatio>0){
+            w=minOf(w,h*photoRatio); h=w/photoRatio
+            c.translate((width-w)/2,(height-h)/2)
+        }
         fun color(v:Int){ pen.style=Paint.Style.FILL;pen.color=v }
         fun rect(x:Float,y:Float,a:Float,b:Float,v:Int){color(v);c.drawRect(x,y,a,b,pen)}
         fun dot(x:Float,y:Float,r:Float,v:Int){color(v);c.drawCircle(x,y,r,pen)}
@@ -98,14 +104,21 @@ class Scene(c:Context):View(c) {
             pen.style=Paint.Style.STROKE;pen.strokeWidth=1.6f*d;pen.color=0xddffffff.toInt()
             pen.pathEffect=DashPathEffect(floatArrayOf(7*d,5*d),0f)
             c.drawRect(x,y,w-x,h,pen);pen.pathEffect=null
+            val labels=mutableListOf<RectF>()
             for(b in boxes){
                 val col=if(b.inLane)orange else mint
                 pen.style=Paint.Style.STROKE;pen.strokeWidth=2*d;pen.color=col
                 c.drawRoundRect(b.l*w,b.t*h,b.r*w,b.b*h,5*d,5*d,pen)
                 val txt=if(demo) "模拟自行车" else b.name+" "+(100*b.score).toInt()+"%"
-                pen.textSize=12*d
+                pen.textSize=(if(photoRatio>0) 10 else 12)*d
                 val tw=pen.measureText(txt)+12*d
-                val l=(b.l*w).coerceAtMost(w-tw);val t=(b.t*h-23*d).coerceAtLeast(0f)
+                val l=(b.l*w).coerceAtMost(w-tw).coerceAtLeast(0f)
+                val first=(b.t*h-23*d).coerceAtLeast(0f)
+                val t=(listOf(first)+(1..12).flatMap{listOf(first-it*25*d,first+it*25*d)})
+                    .firstOrNull { y -> y>=0 && y+22*d<=h && labels.none{
+                        it.intersects(l-d,y-d,l+tw+d,y+23*d)
+                    }} ?: continue
+                labels.add(RectF(l,t,l+tw,t+22*d))
                 color(col);c.drawRoundRect(l,t,l+tw,t+22*d,5*d,5*d,pen)
                 color(ink);c.drawText(txt,l+6*d,t+16*d,pen)
                 dot((b.l+b.r)/2*w,b.b*h,4*d,col)
