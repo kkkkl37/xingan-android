@@ -144,6 +144,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
     }
     private fun idle(message:String="后置相机未开启"){
         live=false;demo=false;token++;pending=false
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         handler.removeCallbacksAndMessages(null)
         vibrator?.cancel();sensors.unregisterListener(this)
         provider?.unbindAll();preview.visibility=View.INVISIBLE
@@ -193,6 +194,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
     }
     private fun begin(){
         idle();live=true;scene.camera=true;scene.guide=true;scene.invalidate()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         count=0;flatSince=0;darkSince=0;lastUI=SystemClock.elapsedRealtime()
         guide.visibility=View.VISIBLE;guide.text="隐藏框";preview.visibility=View.VISIBLE
         title.text="前方检测";subtitle.text="请将后置镜头朝向前方，保持视野清晰。"
@@ -238,16 +240,20 @@ class MainActivity: ComponentActivity(), SensorEventListener {
                     previousTime=time
                     val bmp=Vision.upright(frame)
                     try{
+                        // MPImage.close() recycles its input. Never render that bitmap directly.
+                        if(softwarePreview){
+                            val still=bmp.copy(Bitmap.Config.ARGB_8888,false)
+                            runOnUiThread { if(id==token)frames.setImageBitmap(still) else still.recycle() }
+                        }
                         val dim=Vision.dark(bmp)
                         if(detector==null) detector=Vision(applicationContext)
                         val found=if(dim) emptyList() else detector!!.detect(bmp,time)
                         runOnUiThread{
                             if(id==token){
-                                if(softwarePreview)frames.setImageBitmap(bmp)
                                 present(time,found,dim)
                             }
                         }
-                    }finally {if(!softwarePreview)bmp.recycle()}
+                    }finally {if(!bmp.isRecycled)bmp.recycle()}
                 }catch(e:Throwable){runOnUiThread{error(id,e)}}
                 finally {frame.close()}
             }
