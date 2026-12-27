@@ -14,6 +14,21 @@ val targets=linkedMapOf(
 object Steps {
     const val W=64
     const val H=112
+    // Broad vehicle surfaces can produce repetitive edges. Only suppress
+    // the geometric cue, never a detected vehicle or a nearby smaller object.
+    private val vehicles=setOf("bus","truck","car")
+    fun merge(objects:List<Box>,candidate:Box?):List<Box>{
+        if(candidate==null)return objects
+        val area=(candidate.r-candidate.l)*(candidate.b-candidate.t)
+        val occluded=objects.any { v->
+            if(v.kind !in vehicles)false else {
+                val w=(minOf(candidate.r,v.r)-maxOf(candidate.l,v.l)).coerceAtLeast(0f)
+                val h=(minOf(candidate.b,v.b)-maxOf(candidate.t,v.t)).coerceAtLeast(0f)
+                w*h>=area*.50f
+            }
+        }
+        return if(occluded)objects else objects+candidate
+    }
     fun find(y:IntArray):Box? {
         require(y.size==W*H)
         var best=0

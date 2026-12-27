@@ -11,3 +11,5 @@
 *.keystore
 *.log
 /app/src/androidTest/assets/
+
+**/build-v*/

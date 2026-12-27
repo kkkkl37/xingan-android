@@ -36,12 +36,13 @@ class Vision(context:Context): AutoCloseable {
         val image=BitmapImageBuilder(bmp).build()
         val w=bmp.width.toFloat();val h=bmp.height.toFloat()
         try {
-            return engine.detectForVideo(image,time).detections().mapNotNull{d->
+            val objects=engine.detectForVideo(image,time).detections().mapNotNull{d->
                 val cat=d.categories().firstOrNull() ?: return@mapNotNull null
                 val b=d.boundingBox()
                 Box(cat.categoryName(),(b.left/w).coerceIn(0f,1f),(b.top/h).coerceIn(0f,1f),
                     (b.right/w).coerceIn(0f,1f),(b.bottom/h).coerceIn(0f,1f),cat.score())
-            } + listOfNotNull(stairs)
+            }
+            return Steps.merge(objects,stairs)
         } finally { image.close() }
     }
     override fun close()=engine.close()

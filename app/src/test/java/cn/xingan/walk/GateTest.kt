@@ -49,4 +49,17 @@ class GateTest {
         assertEquals("steps",candidate?.kind)
     }
     @Test fun narrowStripes(){assertNull(Steps.find(IntArray(64*112){if(it%64<20 && (it/64)%12<6)180 else 40}))}
+
+    @Test fun vehicleOccludesSteps(){
+        val stairs=Box("steps",.2f,.5f,.8f,.9f)
+        for(vehicle in listOf("car","truck","bus")){
+            val v=Box(vehicle,.2f,.1f,.85f,.8f)
+            assertEquals(listOf(v),Steps.merge(listOf(v),stairs))
+        }
+    }
+    @Test fun separateStepsAreKept(){
+        val v=Box("bus",.1f,.1f,.9f,.59f)
+        val stairs=Box("steps",.2f,.5f,.8f,.9f)
+        assertEquals(listOf(v,stairs),Steps.merge(listOf(v),stairs))
+    }
 }
