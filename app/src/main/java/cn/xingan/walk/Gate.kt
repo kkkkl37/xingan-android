@@ -10,7 +10,7 @@ enum class Zone(val edge:Float,val top:Float,val title:String) {
 
 data class Box(val kind:String, val l:Float, val t:Float, val r:Float, val b:Float, val score:Float=1f,val regional:Boolean=false) {
     val zone get()=when(kind){
-        "person","bicycle","car","motorcycle","bus","truck","dog","cat"->Zone.OUTER
+        "person","bicycle","car","motorcycle","bus","truck","dog","cat","unknown obstacle"->Zone.OUTER
         "wall","door"->Zone.MIDDLE
         else->Zone.INNER
     }
@@ -18,7 +18,8 @@ data class Box(val kind:String, val l:Float, val t:Float, val r:Float, val b:Flo
     val name get()=if(regional && kind in targets)"疑似"+targets[kind] else targets[kind]?:extras[kind]?:"其他"
     val message get()=if(kind=="steps") "疑似楼梯起点" else name
     val family get()=when(kind){
-        "chair","bench","seat"->"seat"
+        "chair","bench","seat","unknown seat"->"seat"
+        "cat","unknown obstacle"->"cat"
         "car","bus","truck"->"vehicle"
         "bucket","vase","potted plant"->"container"
         "wall","door"->"facade"

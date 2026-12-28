@@ -31,10 +31,23 @@ class ContextModel(context:Context):AutoCloseable {
         val region=Box("scan",.15f,.23f,.85f,.94f)
         val regions=if(photo) listOf(region,Box("scan",0f,0f,1f,1f)) else listOf(region)
         val scores=regions.map{it to classify(bitmap,it)}
-        val banister=scores.any{(_,p)->p.any{it.first=="bannister" && it.second>=.16f}}
+        val banister=scores.any{(_,p)->Review.railScore(p)>=.085f}
         val out=mutableListOf<Box>()
-        for(box in raw.sortedByDescending{it.score}){
-            if(box.family=="seat" && (banister || Structure.rail(box,g,stairs)))continue
+        // Bound per-frame review work. Unreviewed cats remain generic.
+        var budget=if(photo)12 else 3
+        var rejected=false
+        for(proposal in raw.sortedByDescending{it.score}){
+            val box=if(proposal.family=="seat" || proposal.kind=="cat"){
+                val dx=(proposal.r-proposal.l)*.11f
+                val dy=(proposal.b-proposal.t)*.11f
+                val crop=proposal.copy(l=maxOf(0f,proposal.l-dx),r=minOf(1f,proposal.r+dx),
+                    t=maxOf(0f,proposal.t-dy),b=minOf(1f,proposal.b+dy))
+                val local=if(budget-- > 0)classify(bitmap,crop) else emptyList()
+                val rail=Structure.rail(proposal.copy(kind="chair"),g,stairs) || Review.handrail(proposal,g)
+                val reviewed=Review.review(proposal,local,rail,stairs,banister)
+                if(reviewed==null){rejected=true;continue}
+                reviewed
+            }else proposal
             if(box.family in listOf("seat","container") && out.any{it.family==box.family && it.iou(box)>.45f})continue
             out+=box
         }
@@ -42,7 +55,7 @@ class ContextModel(context:Context):AutoCloseable {
             val (label,confidence)=p.firstOrNull()?:return@mapNotNull null
             val name=names[label]?:return@mapNotNull null
             if(confidence < (if(name=="seat") .47f else .34f))return@mapNotNull null
-            if(name=="seat" && (banister || stairs))return@mapNotNull null
+            if(name=="seat" && (banister || stairs || rejected || Review.handrail(roi,g)))return@mapNotNull null
             roi.copy(kind=name,score=confidence,regional=true)
         }.maxByOrNull{it.score}
         if(candidate!=null && out.none{it.family==candidate.family} &&

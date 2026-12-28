@@ -5,7 +5,6 @@ import android.content.*
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioAttributes
 import android.os.*
 import android.provider.Settings
 import android.view.*
@@ -63,7 +62,7 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
             nm.createNotificationChannel(NotificationChannel(LIVE,"守护状态",NotificationManager.IMPORTANCE_LOW).apply{setShowBadge(false)})
             nm.createNotificationChannel(NotificationChannel(ALERT,"障碍弹窗",NotificationManager.IMPORTANCE_HIGH).apply{
                 description="请允许横幅或悬浮通知。没有悬浮窗权限时使用此通道。"
-                enableVibration(true);vibrationPattern=longArrayOf(0,180,100,180)
+                enableVibration(true);vibrationPattern=Pulse.pattern
                 setSound(null,null)
             })
         }
@@ -205,16 +204,24 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
             lp.gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;lp.y=(16*px).toInt()
             wm.addView(view,lp);overlay=view;main.postDelayed(hide,3600)
         }.isSuccess
-        if(displayed){
-            val v=getSystemService(Vibrator::class.java)
-            if(v.hasVibrator())v.vibrate(VibrationEffect.createWaveform(longArrayOf(0,180,100,180),-1),
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
-        }else{
+        // Request the same notification-class pulse for either visual route.
+        // Respect an explicitly muted channel, including on an overlay.
+        val enabled=Pulse.channelEnabled(nm)
+        val sent=enabled && Pulse.send(this,notification=true)
+        if(!displayed){
             val n=Notification.Builder(this,ALERT).setSmallIcon(R.drawable.mark)
                 .setContentTitle(label).setContentText(if(jump)"停步后轻触返回行安" else "请留意前方")
                 .setAutoCancel(true).setTimeoutAfter(5500).setCategory(Notification.CATEGORY_EVENT)
             if(jump)n.setContentIntent(home())
             nm.notify(HIT,n.build())
+        }
+        if(kind=="测试提醒"){
+            val status=when{
+                !enabled->"通知振动受限，请查看提醒设置"
+                !sent->"设备未接受振动请求"
+                else->"已请求后台双振，实际震感请在手机上确认"
+            }
+            Toast.makeText(this,status,Toast.LENGTH_SHORT).show()
         }
     }
     override fun onSensorChanged(e:SensorEvent){

@@ -100,10 +100,11 @@ class MainActivity: ComponentActivity(), SensorEventListener {
             runCatching{startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE,packageName).putExtra(Settings.EXTRA_CHANNEL_ID,Guard.ALERT))}
         },lp(wide,dp(43)).apply{topMargin=dp(6)})
+        box.addView(label(Pulse.report(this),13,pine).apply{setPadding(0,dp(8),0,0)})
         val dialog=android.app.AlertDialog.Builder(this).setTitle("后台守护")
             .setView(ScrollView(this).apply{addView(box)})
             .setNegativeButton("关闭",null)
-        if(!Guard.running)dialog.setNeutralButton("试弹窗"){_,_->
+        if(!Guard.running)dialog.setNeutralButton("试弹窗和振动"){_,_->
             val nm=getSystemService(NotificationManager::class.java)
             if(!Settings.canDrawOverlays(this) && (!nm.areNotificationsEnabled() || nm.getNotificationChannel(Guard.ALERT).importance==0)){
                 Toast.makeText(this,"请先允许悬浮窗或开启通知",Toast.LENGTH_LONG).show()
@@ -126,7 +127,6 @@ class MainActivity: ComponentActivity(), SensorEventListener {
     private var darkSince=0L
     private var count=0
     private var pending=false
-    private val vibrator by lazy { getSystemService(Vibrator::class.java) }
     private val sensors by lazy { getSystemService(SensorManager::class.java) }
     private val cameraPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){ok->
         if(ok){ pending=true; if(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) begin() }
@@ -258,7 +258,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         guardButton.visibility=View.VISIBLE
         guardButton.text="后台守护  ·  切换应用后继续检测"
         for(b in listOf(photoButton,replay)){b.isEnabled=true;b.alpha=1f}
-        vibrator?.cancel();sensors.unregisterListener(this)
+        sensors.unregisterListener(this)
         if(!Guard.running)provider?.unbindAll();provider=null;preview.visibility=View.INVISIBLE
         frames.setImageDrawable(null);status.visibility=View.VISIBLE
         gate.reset();scene.camera=false;scene.demo=false;scene.boxes=emptyList();scene.invalidate()
@@ -272,9 +272,16 @@ class MainActivity: ComponentActivity(), SensorEventListener {
     }
     private val clearAlarm=Runnable{alarm.visibility=View.GONE}
     private fun warn(kind:String){
-        val buzz=vibrator?.hasVibrator()==true && mode!=1
-        if(buzz) vibrator.vibrate(VibrationEffect.createOneShot(180,VibrationEffect.DEFAULT_AMPLITUDE))
-        if(mode==2 && buzz)return
+        val sent=mode!=1 && Pulse.send(this,prefs.getBoolean("notifyPulse",true))
+        if(kind=="测试"){
+            val msg=when{
+                mode==1->"当前为仅文字，请在提醒设置中切换"
+                sent->"已请求双振。没有震感可到提醒设置试振"
+                else->"无法请求振动，请查看提醒设置"
+            }
+            Toast.makeText(this,msg,Toast.LENGTH_SHORT).show()
+        }
+        if(mode==2 && sent)return
         alarm.text=kind+" · 请抬头看路"
         alarm.visibility=View.VISIBLE;alarm.announceForAccessibility(alarm.text)
         handler.removeCallbacks(clearAlarm);handler.postDelayed(clearAlarm,1500)
@@ -323,22 +330,59 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         tick()
     }
     private fun alertName()=when{
-        vibrator?.hasVibrator()!=true -> "仅文字（无振动器）"
-        mode==2 -> "仅振动"
+        !Pulse.available(this) -> "仅文字（无振动器）"
+        mode==2 -> "仅振动 · 双振"
         mode==1 -> "仅文字"
-        else -> "振动和文字"
+        else -> "双振和文字"
     }
 
     private fun options(){
-        if(live||demo||photo)return
-        val has=vibrator?.hasVibrator()==true
-        val choices=if(has)arrayOf("振动和文字","仅文字","仅振动") else arrayOf("仅文字（本机无振动器）")
-        android.app.AlertDialog.Builder(this).setTitle("前台提醒方式")
-            .setSingleChoiceItems(choices,if(has)mode else 0){dialog,i->
-                mode=if(has)i else 1
-                prefs.edit().putInt("alert",mode).apply()
-                dialog.dismiss();idle()
-            }.setNegativeButton("取消",null)
+        if(live || demo || photo)return
+        val has=Pulse.available(this)
+        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(22),0,dp(22),dp(6))}
+        val choices=arrayOf("双振和文字","仅文字","仅振动")
+        val group=RadioGroup(this)
+        for(i in choices.indices){
+            group.addView(RadioButton(this).apply{
+                id=100+i;text=choices[i];isEnabled=has || i==1
+                isChecked=i==(if(has)mode else 1)
+            },lp(wide,dp(41)))
+        }
+        group.setOnCheckedChangeListener{_,id->
+            mode=id-100
+            prefs.edit().putInt("alert",mode).apply()
+            foot.text=alertName()+"   ·   画面仅在本机处理"
+        }
+        box.addView(group)
+        val report=label(Pulse.report(this),14,pine).apply{setPadding(0,dp(8),0,dp(8))}
+        box.addView(report)
+        val hint=label("下方按钮独立试振，不开相机。选择有震感的一种作为前台振动方式。后台使用通知振动。",13)
+        box.addView(hint)
+        val row=LinearLayout(this)
+        for(notify in listOf(true,false)){
+            row.addView(button(if(notify)"试通知双振" else "试普通双振"){
+                val sent=Pulse.send(this,notify)
+                if(sent){
+                    prefs.edit().putBoolean("notifyPulse",notify).apply()
+                    val method=if(notify)"通知双振" else "普通双振"
+                    hint.text="已请求$method，已选作前台振动。"+if(mode==1)"当前仍为仅文字，请切换提醒方式。" else "若无震感请检查系统设置。"
+                }else hint.text="未能发起振动，请检查设备与系统设置。"
+                report.text=Pulse.report(this)
+            },lp(0,dp(44),1f).apply{if(notify)rightMargin=dp(6)})
+        }
+        box.addView(row,lp().apply{topMargin=dp(10)})
+        box.addView(button("系统声音与振动"){
+            runCatching{startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))}
+                .onFailure{Toast.makeText(this,"请打开系统的声音与振动设置",Toast.LENGTH_LONG).show()}
+        },lp(wide,dp(42)).apply{topMargin=dp(6)})
+        box.addView(button("检查障碍弹窗通知"){
+            runCatching{startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE,packageName).putExtra(Settings.EXTRA_CHANNEL_ID,Guard.ALERT))}
+                .onFailure{Toast.makeText(this,"请打开行安的通知设置",Toast.LENGTH_LONG).show()}
+        },lp(wide,dp(42)).apply{topMargin=dp(6)})
+        android.app.AlertDialog.Builder(this).setTitle("提醒设置")
+            .setView(ScrollView(this).apply{addView(box)})
+            .setNegativeButton("完成",null)
             .setPositiveButton("测试当前方式"){_,_->warn("测试")}.show()
     }
     private fun readPhoto(uri:android.net.Uri){

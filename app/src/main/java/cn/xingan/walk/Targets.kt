@@ -9,12 +9,14 @@ val targets=linkedMapOf(
     "potted plant" to "盆栽", "vase" to "花瓶", "chair" to "椅凳", "bench" to "长椅", "suitcase" to "行李箱", "fire hydrant" to "消防栓"
 )
 
-val extras=mapOf("steps" to "疑似台阶","landing" to "疑似楼梯末端","wall" to "疑似墙面",
+val extras=mapOf("unknown obstacle" to "疑似障碍","unknown seat" to "疑似障碍",
+    "steps" to "疑似台阶","landing" to "疑似楼梯末端","wall" to "疑似墙面",
     "door" to "疑似门","curb" to "疑似路缘","bucket" to "疑似水桶","seat" to "疑似椅凳")
 
 fun threshold(kind:String)=when(kind){
     "potted plant","vase"->.31f
-    "chair","bench"->.39f
+    "chair","bench","unknown seat"->.39f
+    "seat"->.23f
     else->.50f
 }
 
