@@ -16,6 +16,7 @@ class Scene(c:Context):View(c) {
     var boxes=listOf<Box>()
     var guide=true
     var shift=0f
+    var stairDemo=false
     var photoRatio=0f
     private val pen=Paint(Paint.ANTI_ALIAS_FLAG)
     override fun onDraw(c:Canvas){
@@ -87,6 +88,17 @@ class Scene(c:Context):View(c) {
             line(6f,-26f,18f,-12f,0xffda6b39.toInt(),8f);line(18f,-12f,30f,-23f,0xffda6b39.toInt(),6f)
             c.restore()
             c.restore()
+            if(demo && stairDemo){
+                if(shift>0f){
+                    val n=((1f-shift)*8).toInt()+1
+                    for(i in 0 until n){
+                        val y=h*(.84f-.057f*i)
+                        val pad=w*(.19f+.017f*i)
+                        rect(pad,y-h*.055f,w-pad,y,0xffadbdb8.toInt())
+                        rect(pad,y-h*.055f,w-pad,y-h*.039f,0xfff3f6f1.toInt())
+                    }
+                }
+            }else{
             val bx=if(demo)shift*w else w*.78f
             c.save();c.translate(bx,h*.78f);c.scale(z,z)
             for(x in listOf(-23f,23f)){
@@ -97,19 +109,38 @@ class Scene(c:Context):View(c) {
             line(-6f,-16f,15f,-16f,frame,3f);line(0f,0f,15f,-16f,frame,3f);line(23f,0f,12f,-29f,ink,3f)
             line(11f,-29f,19f,-29f,ink,3f);line(-13f,-24f,-4f,-24f,ink,4f);dot(0f,0f,3f,ink)
             c.restore()
+            }
         }
         if((camera||demo)&&guide){
-            val x=w*.25f;val y=h*.4f
-            color(0x2025d99d);c.drawRect(x,y,w-x,h,pen)
-            pen.style=Paint.Style.STROKE;pen.strokeWidth=1.6f*d;pen.color=0xddffffff.toInt()
-            pen.pathEffect=DashPathEffect(floatArrayOf(7*d,5*d),0f)
-            c.drawRect(x,y,w-x,h,pen);pen.pathEffect=null
+            for(zone in Zone.values()){
+                val x=w*zone.edge;val y=h*zone.top
+                val tint=when(zone){
+                    Zone.OUTER->0xff82d9ff.toInt()
+                    Zone.MIDDLE->0xffffdc76.toInt()
+                    Zone.INNER->0xff8bf1cb.toInt()
+                }
+                if(zone==Zone.INNER){color(0x1725d99d);c.drawRect(x,y,w-x,h,pen)}
+                pen.style=Paint.Style.STROKE
+                pen.pathEffect=DashPathEffect(floatArrayOf(7*d,5*d),0f)
+                pen.strokeWidth=2.8f*d;pen.color=0x70000000
+                c.drawRect(x,y,w-x,h-1.5f*d,pen)
+                pen.strokeWidth=1.5f*d;pen.color=tint
+                c.drawRect(x,y,w-x,h-1.5f*d,pen)
+                pen.pathEffect=null
+            }
             val labels=mutableListOf<RectF>()
             for(b in boxes){
+                if(demo && !b.inLane)continue
                 val col=if(b.inLane)orange else mint
                 pen.style=Paint.Style.STROKE;pen.strokeWidth=2*d;pen.color=col
                 c.drawRoundRect(b.l*w,b.t*h,b.r*w,b.b*h,5*d,5*d,pen)
-                val txt=if(demo) "模拟自行车" else if(b.kind=="steps") "疑似台阶 · 实验" else b.name+" "+(100*b.score).toInt()+"%"
+                val txt=when{
+                    demo && stairDemo->"模拟楼梯"
+                    demo->"模拟自行车"
+                    b.regional->b.name+" · 区域推测"
+                    b.kind in extras->b.name+" · 实验"
+                    else->b.name+" "+(100*b.score).toInt()+"%"
+                }
                 pen.textSize=(if(photoRatio>0) 10 else 12)*d
                 val tw=pen.measureText(txt)+12*d
                 val l=(b.l*w).coerceAtMost(w-tw).coerceAtLeast(0f)

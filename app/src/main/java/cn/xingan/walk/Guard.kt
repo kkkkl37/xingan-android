@@ -162,7 +162,7 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
         }
     }
     private fun pause(msg:String){
-        gate.reset();update("检测暂停 · "+msg+"，请抬头看路")
+        gate.pause();update("检测暂停 · "+msg+"，请抬头看路")
     }
     private fun present(t:Long,boxes:List<Box>,dim:Boolean){
         val now=SystemClock.elapsedRealtime()
@@ -174,11 +174,11 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
             flat!=0L && now-flat>800 -> return pause("请竖起手机")
             now-t>1000 -> return pause("画面处理过慢")
             dim && now-dark>450 -> return pause("光线过暗")
-            dim -> {gate.reset();return}
+            dim -> {gate.pause();return}
         }
         update("正在检测 · 锁屏自动停止")
-        val hit=gate.step(t,boxes)
-        if(hit!=null && now-lastAlert>=3000){lastAlert=now;alert(hit.name)}
+        val hit=gate.step(now,boxes,canNotify=now-lastAlert>=3000)
+        if(hit!=null){lastAlert=now;alert(hit.message)}
     }
     private val hide=Runnable{removeBanner()}
     private fun removeBanner(){
@@ -218,6 +218,7 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
         }
     }
     override fun onSensorChanged(e:SensorEvent){
+        gate.motion(SystemClock.elapsedRealtime(),acceleration(e.values))
         if(abs(e.values[2])>9.2f){if(flat==0L)flat=SystemClock.elapsedRealtime()}else flat=0
     }
     override fun onAccuracyChanged(s:Sensor?,a:Int){}

@@ -16,9 +16,10 @@ class Vision(context:Context): AutoCloseable {
         ObjectDetector.ObjectDetectorOptions.builder()
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("efficientdet_lite0.tflite").build())
             .setRunningMode(RunningMode.VIDEO)
-            .setScoreThreshold(.5f).setMaxResults(12)
+            .setScoreThreshold(.31f).setMaxResults(12)
             .setCategoryAllowlist(targets.keys.toList()).build())
-    fun detect(bmp:Bitmap, time:Long):List<Box> {
+    private val contextModel=ContextModel(context)
+    fun detect(bmp:Bitmap, time:Long, photo:Boolean=false):List<Box> {
         // Average 4x4 samples to suppress texture before estimating step edges.
         val sw=Steps.W*4
         val sh=Steps.H*4
@@ -42,10 +43,11 @@ class Vision(context:Context): AutoCloseable {
                 Box(cat.categoryName(),(b.left/w).coerceIn(0f,1f),(b.top/h).coerceIn(0f,1f),
                     (b.right/w).coerceIn(0f,1f),(b.bottom/h).coerceIn(0f,1f),cat.score())
             }
-            return Steps.merge(objects,stairs)
+            val raw=Steps.merge(objects.filter{it.accepted},stairs)
+            return contextModel.refine(bmp,gray,raw,photo)
         } finally { image.close() }
     }
-    override fun close()=engine.close()
+    override fun close(){contextModel.close();engine.close()}
 
     companion object {
         fun upright(frame:ImageProxy):Bitmap {

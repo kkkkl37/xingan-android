@@ -85,7 +85,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         val has=Settings.canDrawOverlays(this)
         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(12),dp(24),0)}
         box.addView(label("切换应用后继续使用后置相机，仅在本机分析。锁屏或从通知栏停止。",15))
-        box.addView(label("守护时弹窗并振动，受系统设置限制。疑似台阶为实验提示，条纹也可能误报。",14,pine).apply{setPadding(0,dp(10),0,dp(6))})
+        box.addView(label("外框看人车，中框看门墙，内框看脚下。楼梯起止为估计，请全程观察脚下。",14,pine).apply{setPadding(0,dp(10),0,dp(6))})
         box.addView(CheckBox(this).apply{
             text="点按提醒返回行安";isChecked=prefs.getBoolean("jump",true)
             setOnCheckedChangeListener{_,v->prefs.edit().putBoolean("jump",v).apply()}
@@ -221,7 +221,12 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         guardButton=button("后台守护  ·  切换应用后继续检测"){guardOptions()}
         root.addView(guardButton,lp(wide,dp(43)).apply{topMargin=dp(8)})
         val row=LinearLayout(this)
-        replay=button("模拟演示"){simulate()}
+        replay=button("模拟演示"){
+            if(demo)simulate(scene.stairDemo)
+            else android.app.AlertDialog.Builder(this).setTitle("模拟演示 · 不调用相机")
+                .setItems(arrayOf("自行车进入外框","楼梯起点和末端")){_,i->simulate(i==1)}
+                .setNegativeButton("取消",null).show()
+        }
         test=button("测试提醒"){if(Guard.running)startService(Intent(this,Guard::class.java).setAction(Guard.TEST)) else warn("测试")}
         photoButton=button("照片检测"){
             idle()
@@ -259,7 +264,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         gate.reset();scene.camera=false;scene.demo=false;scene.boxes=emptyList();scene.invalidate()
         guide.visibility=View.GONE;alarm.visibility=View.GONE
         title.text="出发前，先看路"
-        subtitle.text="识别行人、车辆等 12 类目标，试测疑似台阶。"
+        subtitle.text="外框看人车，中框看门墙，内框看脚下。"
         badge.text="提醒设置";badge.isEnabled=true;status.text=message
         primary.text="开启后置相机";primary.background=bg(pine,17)
         replay.text="模拟演示";test.text="测试提醒"
@@ -274,24 +279,42 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         alarm.visibility=View.VISIBLE;alarm.announceForAccessibility(alarm.text)
         handler.removeCallbacks(clearAlarm);handler.postDelayed(clearAlarm,1500)
     }
-    private fun simulate(){
+    private fun simulate(stairs:Boolean=false){
         idle();guardButton.visibility=View.GONE;demo=true;scene.demo=true;scene.guide=true;guide.text="隐藏框";guide.visibility=View.VISIBLE
-        title.text="路边停车，还是挡路？";subtitle.text="模拟数据演示，未调用摄像头。"
+        scene.stairDemo=stairs
+        title.text=if(stairs)"楼梯只提示起点与末端" else "人车进入外框时提醒"
+        subtitle.text="蓝外框看人车，黄中框看门墙，绿内框看脚下"
         badge.text="模拟演示";badge.isEnabled=false;primary.text="结束演示";replay.text="重新演示"
         var i=0
+        var cues=0
         val id=token
         fun tick(){
             if(token!=id)return
-            val x=.875f-.375f*((i-10)/16f).coerceIn(0f,1f)
+            if(stairs){
+                val visible=i in 8..85
+                scene.shift=if(visible)(i-7)/79f else 0f
+                scene.boxes=if(visible)listOf(Box("steps",.23f,.3f,.77f,.88f)) else emptyList()
+                val cue=gate.step(i*100L,scene.boxes)
+                if(cue!=null){cues++;warn(cue.message)}
+                status.text=when{
+                    cues==2->"模拟 · 楼梯末端"
+                    gate.onStairs->"模拟 · 楼梯中"
+                    else->"模拟 · 接近楼梯"
+                }
+                foot.text="已提醒 $cues 次  ·  预设轨迹，不调用相机"
+                scene.invalidate()
+                if(++i<121)handler.postDelayed({tick()},100)
+                return
+            }
+            val x=1.08f-.58f*((i-10)/24f).coerceIn(0f,1f)
             scene.shift=x
             val b=Box("bicycle",x-.115f,.78f-32f/255,x+.115f,.78f+16f/255)
             scene.boxes=listOf(b);scene.invalidate()
             val hit=gate.step(100L*i,listOf(b))
             if(hit!=null)warn("模拟")
-            status.text=if(!b.inLane)"路边 · 不提醒" else if(i<18)"进入通道 · 判断中" else "通道内 · 已提醒"
+            status.text=if(!b.inLane)"外框外 · 等待" else "已进入外框"
             foot.text=when {
-                !b.inLane->"自行车在通道外，手机保持安静"
-                i<18->"正在判断目标是否持续占用通道"
+                !b.inLane->"模拟演示，不调用摄像头"
                 else->"同一目标触发后，5 秒内不重复提醒"
             }
             i++
@@ -335,7 +358,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
                 }}
                 val model=detector?:Vision(applicationContext).also{detector=it}
                 val copy=image.copy(Bitmap.Config.ARGB_8888,false)
-                val boxes=model.detect(copy,SystemClock.elapsedRealtime())
+                val boxes=model.detect(copy,SystemClock.elapsedRealtime(),photo=true)
                 runOnUiThread{if(id==token){
                     scene.boxes=boxes;scene.invalidate()
                     title.text="识别到 "+boxes.size+" 个目标"
@@ -343,7 +366,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
                     badge.text="照片检测"
                     subtitle.text=if(boxes.isEmpty()) "未检出目标，仍需留意路况。" else
                         boxes.groupingBy{it.name}.eachCount().entries.joinToString("  "){it.key+" "+it.value}+"  ·  区域内 "+active
-                    foot.text=if(boxes.any{it.kind=="steps"})"台阶为实验判断，条纹可能误报" else "虚线框为判断区域，照片不会触发提醒"
+                    foot.text=if(boxes.any{it.kind=="steps"})"疑似台阶仅供参考，不能判断能否通行" else "虚线为分区，区域推测不代表精确位置"
                 }}
             }catch(e:Throwable){
                 runOnUiThread{if(id==token)idle("无法读取图片，请重选")}
@@ -355,7 +378,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         count=0;flatSince=0;darkSince=0;lastUI=SystemClock.elapsedRealtime()
         guide.visibility=View.VISIBLE;guide.text="隐藏框";preview.visibility=View.VISIBLE
-        title.text="前方检测";subtitle.text="请将后置镜头朝向前方，保持视野清晰。"
+        title.text="前方检测";subtitle.text="蓝外框看人车，黄中框看门墙，绿内框看脚下"
         status.text="正在启动…";primary.text="停止检测";primary.background=bg(ink,17)
         foot.text="正在加载离线模型";badge.text="相机开启";badge.isEnabled=false
         sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
@@ -425,7 +448,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         }
     }
     private fun pause(msg:String){
-        gate.reset();scene.boxes=emptyList();scene.invalidate()
+        gate.pause();scene.boxes=emptyList();scene.invalidate()
         status.text="检测暂停";foot.text=msg+"，请抬头看路"
     }
     private fun present(time:Long,found:List<Box>,dim:Boolean){
@@ -437,22 +460,24 @@ class MainActivity: ComponentActivity(), SensorEventListener {
             flatSince!=0L && now-flatSince>800 -> return pause("请将手机竖起")
             dim && now-darkSince>450 -> return pause("过暗或镜头被遮挡")
             now-time>1000 -> return pause("画面处理过慢")
-            dim -> { gate.reset();return }
+            dim -> { gate.pause();return }
         }
         scene.boxes=found;scene.invalidate()
-        val hit=gate.step(time,found)
-        if(hit!=null){count++;warn(hit.name)}
+        val hit=gate.step(now,found)
+        if(hit!=null){count++;warn(hit.message)}
         val inside=found.firstOrNull{it.inLane}
         status.text=when {
-            inside!=null -> "前方 · "+inside.name
-            found.isNotEmpty() -> "通道外 · "+found.first().name
+            inside!=null -> inside.zone.title+" · "+inside.name
+            gate.onStairs -> "楼梯观察中"
+            found.isNotEmpty() -> "未入框 · "+found.first().name
             else -> "检测中"
         }
         foot.text="识别 "+found.size+" 个目标    ·    提醒 "+count+" 次    ·    "+(now-time)+" ms"
     }
     override fun onSensorChanged(event:SensorEvent){
         if(!live)return
-        if(abs(event.values[2])>9.2f){
+        gate.motion(SystemClock.elapsedRealtime(),acceleration(event.values))
+            if(abs(event.values[2])>9.2f){
             if(flatSince==0L)flatSince=SystemClock.elapsedRealtime()
         } else flatSince=0
     }
