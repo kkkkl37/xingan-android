@@ -5,29 +5,26 @@ import org.junit.Test
 
 class FeedbackTest {
     @Test fun combinedUsesOneOrdinaryPulseAndBanner(){
-        val calls=mutableListOf<Boolean>()
-        val out=Feedback.foreground(Feedback.BOTH,false){calls.add(it)}
-        assertEquals(listOf(false),calls)
+        var calls=0
+        val out=Feedback.foreground(Feedback.BOTH){calls++;true}
+        assertEquals(1,calls)
         assertTrue(out.banner)
-        assertEquals(Feedback.Result.ORDINARY_REQUEST,out.result)
+        assertEquals(Feedback.Result.REQUESTED,out.result)
     }
-    @Test fun choiceSurvivesCombinedAndMotorOnly(){
-        for(useNotification in listOf(true,false)){
-            val calls=mutableListOf<Boolean>()
-            for(mode in listOf(Feedback.BOTH,Feedback.VIBRATION)){
-                val out=Feedback.foreground(mode,useNotification){calls.add(it)}
-                assertEquals(mode==Feedback.BOTH,out.banner)
-            }
-            assertEquals(listOf(useNotification,useNotification),calls)
-        }
+    @Test fun vibrationOnlyRequestsExactlyOnce(){
+        var calls=0
+        val out=Feedback.foreground(Feedback.VIBRATION){calls++;true}
+        assertEquals(1,calls)
+        assertFalse(out.banner)
+        assertEquals(Feedback.Result.REQUESTED,out.result)
     }
     @Test fun textNeverRequestsVibration(){
         assertEquals(Feedback.Output(true,Feedback.Result.TEXT_ONLY),
-            Feedback.foreground(Feedback.TEXT,true){error("unexpected motor call")})
+            Feedback.foreground(Feedback.TEXT){error("unexpected motor call")})
     }
     @Test fun motorFailureKeepsText(){
         for(mode in listOf(Feedback.BOTH,Feedback.VIBRATION))
-            assertEquals(Feedback.Output(true,Feedback.Result.FAILED),Feedback.foreground(mode,false){false})
+            assertEquals(Feedback.Output(true,Feedback.Result.FAILED),Feedback.foreground(mode){false})
     }
     @Test fun systemNotificationHasOneOwner(){
         var posts=0
@@ -39,7 +36,7 @@ class FeedbackTest {
         var pulses=0
         val outcome=Feedback.background(true,true,{error("duplicate notification")},{pulses++;true})
         assertEquals(1,pulses)
-        assertEquals(Feedback.Result.NOTIFICATION_REQUEST,outcome)
+        assertEquals(Feedback.Result.REQUESTED,outcome)
     }
     @Test fun mutedChannelAppliesToBothVisualRoutes(){
         for(overlay in listOf(false,true)){

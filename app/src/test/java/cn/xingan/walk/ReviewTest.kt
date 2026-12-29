@@ -57,10 +57,13 @@ class ReviewTest {
         assertNull(g.step(220,listOf(b)))
         assertNull(g.step(4400,listOf(cat)))
     }
-    @Test fun doublePulseIsFinite(){
-        assertArrayEquals(longArrayOf(0,340,150,420),Pulse.pattern)
-        val p=Pulse.pattern
-        p[1]=0
-        assertEquals(340L,Pulse.pattern[1])
+    @Test fun channelHasExactlyOneOnInterval(){
+        assertEquals(500L,Pulse.DURATION_MS)
+        assertArrayEquals(longArrayOf(0L,Pulse.DURATION_MS),Pulse.channelTiming)
+    }
+    @Test fun channelTimingCannotBeMutatedByTheCaller(){
+        val timing=Pulse.channelTiming
+        timing[1]=0
+        assertEquals(Pulse.DURATION_MS,Pulse.channelTiming[1])
     }
 }

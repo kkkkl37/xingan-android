@@ -8,7 +8,9 @@ import android.os.*
 
 /** One finite pattern per event. No alarm usage, policy override or channel reset. */
 object Pulse {
-    val pattern get()=longArrayOf(0,340,150,420)
+    const val DURATION_MS=500L
+    // NotificationChannel timing is [initial delay, on duration].
+    val channelTiming get()=longArrayOf(0L,DURATION_MS)
 
     @Suppress("DEPRECATION")
     private fun motor(c:Context):Vibrator? {
@@ -27,27 +29,21 @@ object Pulse {
     fun available(c:Context)=runCatching{motor(c)!=null}.getOrDefault(false)
 
     @Suppress("DEPRECATION")
-    fun send(c:Context,notification:Boolean):Boolean {
+    fun send(c:Context,background:Boolean=false):Boolean {
         val v=runCatching{motor(c)}.getOrNull()?:return false
-        fun play(effect:VibrationEffect) {
+        return try {
+            val effect=VibrationEffect.createOneShot(DURATION_MS,VibrationEffect.DEFAULT_AMPLITUDE)
+            // Android requires notification usage for a background overlay.
+            // The effect itself is the same one-shot on every API level.
             when{
-                !notification->v.vibrate(effect)
-                Build.VERSION.SDK_INT>=33->v.vibrate(effect,VibrationAttributes.Builder()
+                !background -> v.vibrate(effect)
+                Build.VERSION.SDK_INT>=33 -> v.vibrate(effect,VibrationAttributes.Builder()
                     .setUsage(VibrationAttributes.USAGE_NOTIFICATION).build())
-                else->v.vibrate(effect,AudioAttributes.Builder()
+                else -> v.vibrate(effect,AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
             }
-        }
-        return try {
-            val effect=if(v.hasAmplitudeControl())
-                VibrationEffect.createWaveform(pattern,intArrayOf(0,255,0,255),-1)
-                else VibrationEffect.createWaveform(pattern,-1)
-            play(effect)
             true
-        }catch(_:SecurityException){false}
-        catch(_:RuntimeException){
-            runCatching{play(VibrationEffect.createOneShot(550,VibrationEffect.DEFAULT_AMPLITUDE))}.isSuccess
-        }
+        }catch(_:RuntimeException){false}
     }
 
     // A successful API call cannot confirm physical vibration. Keep only the
@@ -59,9 +55,8 @@ object Pulse {
         val stamp=android.text.format.DateFormat.format("HH:mm:ss",System.currentTimeMillis())
         val msg=when(result){
             Feedback.Result.TEXT_ONLY->"仅文字，未请求振动"
-            Feedback.Result.ORDINARY_REQUEST->"已请求普通双振"
-            Feedback.Result.NOTIFICATION_REQUEST->if(background)"悬浮窗已请求通知双振" else "已请求通知双振"
-            Feedback.Result.MUTED->"通知振动受限，请检查障碍弹窗通道"
+            Feedback.Result.REQUESTED->"已请求一次普通振动"
+            Feedback.Result.MUTED->"通知振动受限，请检查障碍弹窗通知"
             Feedback.Result.CHANNEL->if(available(c))"通知已发，振动由系统处理" else "通知已发，未检测到振动器"
             Feedback.Result.FAILED->if(available(c))"振动请求失败" else "未检测到振动器"
             Feedback.Result.POST_FAILED->"发送通知失败，请检查通知权限"
@@ -90,7 +85,7 @@ object Pulse {
             channel==null || channel.importance==0->"障碍弹窗已关闭"
             !channel.shouldVibrate()->"障碍弹窗的振动已关闭"
             channel.importance<NotificationManager.IMPORTANCE_DEFAULT->"障碍弹窗为静默通知"
-            else->"障碍弹窗允许振动"
+            else->"障碍弹窗允许单次振动"
         }
         val filter=when(nm.currentInterruptionFilter){
             NotificationManager.INTERRUPTION_FILTER_ALL->"勿扰关闭"

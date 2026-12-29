@@ -51,7 +51,8 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
         const val PREVIEW="cn.xingan.walk.PREVIEW"
         const val TEST="cn.xingan.walk.TEST"
         const val LIVE="xing_session"
-        const val ALERT="xing_heads_up"
+        private const val PREVIOUS_ALERT="xing_heads_up"
+        const val ALERT="xing_heads_up_single"
         const val ON=81
         const val HIT=82
         var running=false
@@ -60,11 +61,25 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
             private set
         fun channels(nm:NotificationManager){
             nm.createNotificationChannel(NotificationChannel(LIVE,"守护状态",NotificationManager.IMPORTANCE_LOW).apply{setShowBadge(false)})
-            nm.createNotificationChannel(NotificationChannel(ALERT,"障碍弹窗",NotificationManager.IMPORTANCE_HIGH).apply{
-                description="请允许横幅或悬浮通知。没有悬浮窗权限时使用此通道。"
-                enableVibration(true);vibrationPattern=Pulse.pattern
-                setSound(null,null)
-            })
+            // Android persists channel timing across application upgrades.
+            // Never replace the user's choices on an existing single-pulse channel.
+            if(nm.getNotificationChannel(ALERT)!=null)return
+            val prior=nm.getNotificationChannel(PREVIOUS_ALERT)
+            val importance=prior?.importance?:NotificationManager.IMPORTANCE_HIGH
+            val channel=NotificationChannel(ALERT,"障碍弹窗 · 单次振动",importance).apply{
+                description="后台守护的障碍提醒，每次只振动一次。"
+                setSound(prior?.sound,prior?.audioAttributes)
+                if(prior!=null){
+                    group=prior.group
+                    setShowBadge(prior.canShowBadge())
+                    enableLights(prior.shouldShowLights())
+                    lightColor=prior.lightColor
+                    lockscreenVisibility=prior.lockscreenVisibility
+                }
+                if(prior?.shouldVibrate()!=false)vibrationPattern=Pulse.channelTiming
+                else enableVibration(false)
+            }
+            nm.createNotificationChannel(channel)
         }
     }
     override fun onBind(i:Intent?)=null
@@ -214,7 +229,7 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
                 if(jump)n.setContentIntent(home())
                 nm.notify(HIT,n.build())
             }.isSuccess
-        },request={Pulse.send(this,notification=true)})
+        },request={Pulse.send(this,background=true)})
         val message=Pulse.receipt(this,true,result)
         if(kind=="测试提醒" || result==Feedback.Result.POST_FAILED)
             Toast.makeText(this,message,Toast.LENGTH_LONG).show()
