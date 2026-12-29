@@ -50,6 +50,27 @@ object Pulse {
         }
     }
 
+    // A successful API call cannot confirm physical vibration. Keep only the
+    // latest result per route in process memory, without camera or object data.
+    private var lastFront=""
+    private var lastGuard=""
+    fun receipt(c:Context,background:Boolean,result:Feedback.Result):String {
+        val where=if(background)"后台" else "前台"
+        val stamp=android.text.format.DateFormat.format("HH:mm:ss",System.currentTimeMillis())
+        val msg=when(result){
+            Feedback.Result.TEXT_ONLY->"仅文字，未请求振动"
+            Feedback.Result.ORDINARY_REQUEST->"已请求普通双振"
+            Feedback.Result.NOTIFICATION_REQUEST->if(background)"悬浮窗已请求通知双振" else "已请求通知双振"
+            Feedback.Result.MUTED->"通知振动受限，请检查障碍弹窗通道"
+            Feedback.Result.CHANNEL->if(available(c))"通知已发，振动由系统处理" else "通知已发，未检测到振动器"
+            Feedback.Result.FAILED->if(available(c))"振动请求失败" else "未检测到振动器"
+            Feedback.Result.POST_FAILED->"发送通知失败，请检查通知权限"
+        }
+        val line="$where $stamp · $msg"
+        if(background)lastGuard=line else lastFront=line
+        return msg
+    }
+
     fun channelEnabled(nm:NotificationManager):Boolean {
         val ch=nm.getNotificationChannel(Guard.ALERT)?:return false
         return nm.areNotificationsEnabled() && ch.importance>=NotificationManager.IMPORTANCE_DEFAULT && ch.shouldVibrate()
@@ -77,6 +98,7 @@ object Pulse {
             else->"勿扰可能限制提醒"
         }
         val hardware=if(available(c)) "检测到振动器" else "系统未报告振动器"
-        return "$hardware · $sound · $filter\n$setting"
+        return listOf("$hardware · $sound · $filter",setting,lastFront,lastGuard)
+            .filter{it.isNotEmpty()}.joinToString("\n")
     }
 }

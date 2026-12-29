@@ -204,25 +204,20 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
             lp.gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;lp.y=(16*px).toInt()
             wm.addView(view,lp);overlay=view;main.postDelayed(hide,3600)
         }.isSuccess
-        // Request the same notification-class pulse for either visual route.
-        // Respect an explicitly muted channel, including on an overlay.
-        val enabled=Pulse.channelEnabled(nm)
-        val sent=enabled && Pulse.send(this,notification=true)
-        if(!displayed){
-            val n=Notification.Builder(this,ALERT).setSmallIcon(R.drawable.mark)
-                .setContentTitle(label).setContentText(if(jump)"停步后轻触返回行安" else "请留意前方")
-                .setAutoCancel(true).setTimeoutAfter(5500).setCategory(Notification.CATEGORY_EVENT)
-            if(jump)n.setContentIntent(home())
-            nm.notify(HIT,n.build())
-        }
-        if(kind=="测试提醒"){
-            val status=when{
-                !enabled->"通知振动受限，请查看提醒设置"
-                !sent->"设备未接受振动请求"
-                else->"已请求后台双振，实际震感请在手机上确认"
-            }
-            Toast.makeText(this,status,Toast.LENGTH_SHORT).show()
-        }
+        // A channel notification already asks Android to play its pattern.
+        // Only an overlay needs a direct request, using notification attributes.
+        val result=Feedback.background(displayed,Pulse.channelEnabled(nm),post={
+            runCatching{
+                val n=Notification.Builder(this,ALERT).setSmallIcon(R.drawable.mark)
+                    .setContentTitle(label).setContentText(if(jump)"停步后轻触返回行安" else "请留意前方")
+                    .setAutoCancel(true).setTimeoutAfter(5500).setCategory(Notification.CATEGORY_EVENT)
+                if(jump)n.setContentIntent(home())
+                nm.notify(HIT,n.build())
+            }.isSuccess
+        },request={Pulse.send(this,notification=true)})
+        val message=Pulse.receipt(this,true,result)
+        if(kind=="测试提醒" || result==Feedback.Result.POST_FAILED)
+            Toast.makeText(this,message,Toast.LENGTH_LONG).show()
     }
     override fun onSensorChanged(e:SensorEvent){
         gate.motion(SystemClock.elapsedRealtime(),acceleration(e.values))
