@@ -16,7 +16,7 @@ class Vision(context:Context): AutoCloseable {
         ObjectDetector.ObjectDetectorOptions.builder()
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("efficientdet_lite0.tflite").build())
             .setRunningMode(RunningMode.VIDEO)
-            .setScoreThreshold(.31f).setMaxResults(12)
+            .setScoreThreshold(.31f).setMaxResults(32)
             .setCategoryAllowlist(targets.keys.toList()).build())
     private val contextModel=ContextModel(context)
     fun detect(bmp:Bitmap, time:Long, photo:Boolean=false):List<Box> {
@@ -43,7 +43,7 @@ class Vision(context:Context): AutoCloseable {
                 Box(cat.categoryName(),(b.left/w).coerceIn(0f,1f),(b.top/h).coerceIn(0f,1f),
                     (b.right/w).coerceIn(0f,1f),(b.bottom/h).coerceIn(0f,1f),cat.score())
             }
-            val raw=Steps.merge(objects.filter{it.accepted},stairs)
+            val raw=Campus.merge(objects,stairs)
             return contextModel.refine(bmp,gray,raw,photo)
         } finally { image.close() }
     }

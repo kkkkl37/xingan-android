@@ -12,9 +12,11 @@ object Review {
 
     fun review(b:Box,local:List<Pair<String,Float>>,diagonal:Boolean,stairs:Boolean,sceneRail:Boolean):Box? {
         if(b.family!="seat" && b.kind!="cat")return b
-        val positive=seatScore(local)
+        val positive=maxOf(seatScore(local),Campus.custom(local,"seat")*.8f)
         val rail=railScore(local)
-        val feline=local.filter{it.first in cats}.sumOf{it.second.toDouble()}.toFloat()
+        val feline=maxOf(local.filter{it.first in cats}.sumOf{it.second.toDouble()}.toFloat(),
+            Campus.custom(local,"cat").takeIf{it>=.66f}?:0f)
+        if(feline<.16f && positive<.2f && Campus.conflict(local))return null
         if(b.kind=="cat" && feline>=.16f && feline>positive && feline>rail)return b
         if(rail>=.1f && rail>positive || (diagonal && positive<.5f))return null
         if(b.kind=="cat"){

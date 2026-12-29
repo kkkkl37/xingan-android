@@ -176,7 +176,8 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         }
         val head=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         head.addView(ImageView(this).apply{setImageResource(R.drawable.mark)},lp(dp(36),dp(36)))
-        head.addView(label("  行安",23,ink,true),lp(0,wrap,1f))
+        head.addView(label("  行安",23,ink,true))
+        head.addView(label("  0.5.0",12,0xff48615c.toInt()),lp(0,wrap,1f))
         mode=prefs.getInt("alert",0)
         badge=button("提醒设置"){if(Guard.running)guardOptions() else options()}.apply{setPadding(dp(14),dp(10),dp(14),dp(10))}
         head.addView(badge)
@@ -202,11 +203,12 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         guide=label("隐藏框",12,ink,true).apply{
             gravity=Gravity.CENTER;background=bg(sand,17)
             setOnClickListener{
+                if(!live && !photo && !demo){showScope();return@setOnClickListener}
                 scene.guide=!scene.guide; text=if(scene.guide)"隐藏框" else "显示框";scene.invalidate()
             }
         }
         panel.addView(guide,FrameLayout.LayoutParams(dp(68),dp(34),Gravity.TOP or Gravity.END).apply{rightMargin=dp(12);topMargin=dp(12)})
-        alarm=label("",22,ink,true).apply{gravity=Gravity.CENTER;background=bg(orange,19);visibility=View.GONE}
+        alarm=label("",20,ink,true).apply{gravity=Gravity.CENTER;background=bg(orange,19);visibility=View.GONE}
         panel.addView(alarm,FrameLayout.LayoutParams(wide,dp(76),Gravity.CENTER).apply{leftMargin=dp(13);rightMargin=dp(13)})
         root.addView(panel,lp(wide,0,1f))
         foot=label("",13,0xff47635e.toInt()).apply{gravity=Gravity.CENTER}
@@ -249,6 +251,24 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         worker.execute {detector?.close();detector=null}
         worker.shutdown(); super.onDestroy()
     }
+    private fun showScope(){
+        val body=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(22),dp(4),dp(22),dp(16))
+        }
+        fun section(name:String,desc:String){
+            body.addView(label(name,16,pine,true),lp().apply{topMargin=dp(12)})
+            body.addView(label(desc,14).apply{setLineSpacing(dp(3).toFloat(),1f)},lp().apply{topMargin=dp(5)})
+        }
+        section("外框 · 留意移动目标","行人、自行车、汽车、摩托车、猫狗、滑板和球等。可见不代表正在移动。")
+        section("中框 · 留意前方设施","门墙、停车计费柱等。推车、轮椅、围栏、闸机和梯子由区域推测，不能精确定位。")
+        section("内框 · 留意近处物品","椅凳、桌子、箱包、瓶子、盆栽等。垃圾桶、纸箱和树木等为区域推测。框线不表示距离。")
+        section("楼梯 · 起点和末端","结合横向边缘和图像分类。反光、侧面或遮挡可能导致漏报，末端提示不能确认最后一级。")
+        section("只标注 · 不单独提醒","手机、电脑、书本、餐具、信号灯等。照片检测可查看 80 类模型标签和部分区域推测，不能判断信号灯颜色或是否能通行。")
+        section("使用限制","所有画面只在本机处理。未识别到目标不代表安全，请停步操作并自行观察路况。")
+        android.app.AlertDialog.Builder(this).setTitle("识别范围 · 0.5.0")
+            .setView(ScrollView(this).apply{addView(body)}).setPositiveButton("知道了",null).show()
+    }
     private fun idle(message:String="后置相机未开启"){
         live=false;demo=false;photo=false;token++;pending=false
         frames.scaleType=ImageView.ScaleType.CENTER_CROP;scene.photoRatio=0f
@@ -262,7 +282,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         if(!Guard.running)provider?.unbindAll();provider=null;preview.visibility=View.INVISIBLE
         frames.setImageDrawable(null);status.visibility=View.VISIBLE
         gate.reset();scene.camera=false;scene.demo=false;scene.boxes=emptyList();scene.invalidate()
-        guide.visibility=View.GONE;alarm.visibility=View.GONE
+        guide.visibility=View.VISIBLE;guide.text="识别范围";alarm.visibility=View.GONE
         title.text="出发前，先看路"
         subtitle.text="外框看人车，中框看门墙，内框看脚下。"
         badge.text="提醒设置";badge.isEnabled=true;status.text=message
@@ -386,11 +406,11 @@ class MainActivity: ComponentActivity(), SensorEventListener {
             .setPositiveButton("测试当前方式"){_,_->warn("测试")}.show()
     }
     private fun readPhoto(uri:android.net.Uri){
-        idle();guardButton.visibility=View.GONE;photo=true
+        idle();guardButton.visibility=View.GONE;photo=true;guide.visibility=View.GONE
         val id=token
         scene.camera=true;scene.guide=true;scene.invalidate()
         frames.scaleType=ImageView.ScaleType.FIT_CENTER
-        title.text="照片检测";subtitle.text="单张图片只显示位置，不触发步行提醒。"
+        title.text="照片检测";subtitle.text="仅标注图片内容，不触发步行提醒。"
         status.visibility=View.GONE;badge.text="离线分析";badge.isEnabled=false
         foot.text="正在本机识别，请稍候…";primary.text="返回首页"
         worker.execute {
@@ -405,11 +425,11 @@ class MainActivity: ComponentActivity(), SensorEventListener {
                 val boxes=model.detect(copy,SystemClock.elapsedRealtime(),photo=true)
                 runOnUiThread{if(id==token){
                     scene.boxes=boxes;scene.invalidate()
-                    title.text="识别到 "+boxes.size+" 个目标"
+                    title.text="识别结果 · "+boxes.size+" 项"
                     val active=boxes.count{it.inLane}
                     badge.text="照片检测"
                     subtitle.text=if(boxes.isEmpty()) "未检出目标，仍需留意路况。" else
-                        boxes.groupingBy{it.name}.eachCount().entries.joinToString("  "){it.key+" "+it.value}+"  ·  区域内 "+active
+                        boxes.groupingBy{it.name}.eachCount().entries.joinToString("  ",limit=4,truncated="…"){it.key+" "+it.value}+"  ·  提醒区内 "+active
                     foot.text=if(boxes.any{it.kind=="steps"})"疑似台阶仅供参考，不能判断能否通行" else "虚线为分区，区域推测不代表精确位置"
                 }}
             }catch(e:Throwable){
@@ -421,7 +441,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         idle();guardButton.visibility=View.GONE;live=true;scene.camera=true;scene.guide=true;scene.invalidate()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         count=0;flatSince=0;darkSince=0;lastUI=SystemClock.elapsedRealtime()
-        guide.visibility=View.VISIBLE;guide.text="隐藏框";preview.visibility=View.VISIBLE
+        scene.guide=true;guide.visibility=View.VISIBLE;guide.text="隐藏框";preview.visibility=View.VISIBLE
         title.text="前方检测";subtitle.text="蓝外框看人车，黄中框看门墙，绿内框看脚下"
         status.text="正在启动…";primary.text="停止检测";primary.background=bg(ink,17)
         foot.text="正在加载离线模型";badge.text="相机开启";badge.isEnabled=false
@@ -513,7 +533,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         status.text=when {
             inside!=null -> inside.zone.title+" · "+inside.name
             gate.onStairs -> "楼梯观察中"
-            found.isNotEmpty() -> "未入框 · "+found.first().name
+            found.isNotEmpty() -> (if(found.first().relevant)"未入框 · " else "仅标注 · ")+found.first().name
             else -> "检测中"
         }
         foot.text="识别 "+found.size+" 个目标    ·    提醒 "+count+" 次    ·    "+(now-time)+" ms"

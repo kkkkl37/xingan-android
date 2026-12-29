@@ -1,4 +1,6 @@
-EfficientNet-Lite0 (INT8) and EfficientDet-Lite0 from Google MediaPipe. Models distributed unmodified.
+EfficientNet-Lite0 (INT8) and EfficientDet-Lite0 from Google MediaPipe. EfficientDet is unmodified. XingAn 0.5.0 modifies EfficientNet-Lite0: added a 19-group independent classifier, output concatenation and label changes. Base weights unchanged.
+New linear weights trained on cropped Open Images training images. No source photographs included.
+https://storage.googleapis.com/openimages/web/download_v7.html
 https://storage.googleapis.com/mediapipe-models/image_classifier/efficientnet_lite0/int8/1/efficientnet_lite0.tflite
 https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector
 

@@ -10,18 +10,23 @@ enum class Zone(val edge:Float,val top:Float,val title:String) {
 
 data class Box(val kind:String, val l:Float, val t:Float, val r:Float, val b:Float, val score:Float=1f,val regional:Boolean=false) {
     val zone get()=when(kind){
-        "person","bicycle","car","motorcycle","bus","truck","dog","cat","unknown obstacle"->Zone.OUTER
-        "wall","door"->Zone.MIDDLE
+        "person","bicycle","car","motorcycle","bus","truck","dog","cat","unknown obstacle",
+        "horse","cow","sheep","train","skateboard","sports ball","scooter","tricycle"->Zone.OUTER
+        "wall","door","parking meter","wheelchair","cart","fence","turnstile","kiosk","ladder","refrigerator","cabinet"->Zone.MIDDLE
         else->Zone.INNER
     }
-    val inLane get()=zone.contains((l+r)*.5f,b)
+    val relevant get()=Campus.canWarn(this)
+    val inLane get()=relevant && zone.contains((l+r)*.5f,b)
     val name get()=if(regional && kind in targets)"疑似"+targets[kind] else targets[kind]?:extras[kind]?:"其他"
     val message get()=if(kind=="steps") "疑似楼梯起点" else name
     val family get()=when(kind){
         "chair","bench","seat","unknown seat"->"seat"
         "cat","unknown obstacle"->"cat"
         "car","bus","truck"->"vehicle"
-        "bucket","vase","potted plant"->"container"
+        "bag","suitcase","backpack","handbag"->"bag"
+        "cart","wheelchair"->"wheels"
+        "motorcycle","scooter"->"motorcycle"
+        "bucket","vase","potted plant","bin","box","waste","barrel"->"container"
         "wall","door"->"facade"
         else->kind
     }
@@ -107,13 +112,15 @@ class Gate {
         if(time<=previous)return null
         previous=time
         val valid=input.filter{it.accepted}
+        val risks=valid.filter{it.relevant}
         // The last one or two risers no longer form a complete staircase.
         // Continue the same flight without ever starting one from a curb.
         val edgeRemains=flight.active && valid.any{it.kind=="curb" && it.inLane}
         val stairs=valid.firstOrNull{it.kind=="steps"} ?: if(edgeRemains)valid.first{it.kind=="curb"} else null
-        val blocked=valid.any{it.kind!="steps" && it.inLane && it.r-it.l>.42f && it.b>.65f}
+        val blocked=valid.any{it.kind!="steps" && it.r-it.l>.42f && it.b>.65f &&
+            (it.inLane || Campus.obscures(it))}
         val cue=flight.observe(time,stairs,blocked,canNotify)
-        val boxes=valid.filter{it.kind!="steps" && it.kind!="landing" &&
+        val boxes=risks.filter{it.kind!="steps" && it.kind!="landing" &&
             !(flight.active && (it.kind=="curb" || it.family=="facade"))}
         // A missed detection clears evidence after 800 ms but retains the
         // last announced identity until the five-second cooldown expires.
@@ -132,7 +139,8 @@ class Gate {
             tracks.add(tr); assigned[tr]=i
         }
         var alert:Box?=cue
-        for(tr in tracks) {
+        // A recent person or vehicle must not wait behind a static object.
+        for(tr in tracks.sortedBy{it.box.zone.ordinal}) {
             val box=assigned[tr]?.let{boxes[it]}
             if(box!=null){tr.seen=time;tr.box=box}
             val hit=box?.inLane==true
@@ -142,6 +150,7 @@ class Gate {
             if(!hit || alert!=null || !canNotify || time-tr.lastAlert<5000)continue
             val minimum=when {
                 single -> 1
+                box.regional && (box.kind in Campus.additions || box.zone==Zone.OUTER) -> 3
                 box.zone==Zone.OUTER -> if(box.score>=.65f)1 else 2
                 box.zone==Zone.MIDDLE -> 2
                 else -> 3

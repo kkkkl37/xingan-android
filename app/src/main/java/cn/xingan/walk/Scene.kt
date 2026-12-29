@@ -131,7 +131,7 @@ class Scene(c:Context):View(c) {
             val labels=mutableListOf<RectF>()
             for(b in boxes){
                 if(demo && !b.inLane)continue
-                val col=if(b.inLane)orange else mint
+                val col=if(b.inLane)orange else if(!b.relevant)0xffd6e8ff.toInt() else mint
                 pen.style=Paint.Style.STROKE;pen.strokeWidth=2*d;pen.color=col
                 c.drawRoundRect(b.l*w,b.t*h,b.r*w,b.b*h,5*d,5*d,pen)
                 val txt=when{

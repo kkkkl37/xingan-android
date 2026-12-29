@@ -39,7 +39,7 @@ class GateTest {
         for(kind in targets.keys+"steps"){
             g.reset()
             val b=mid.copy(kind=kind)
-            assertEquals(1,(0..3).count{frame(it*100,b)!=null})
+            assertEquals(kind,if(b.relevant)1 else 0,(0..3).count{frame(it*100,b)!=null})
         }
     }
     @Test fun flatFloor(){assertNull(Steps.find(IntArray(64*112){129}))}
