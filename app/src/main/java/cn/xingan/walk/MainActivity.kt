@@ -62,7 +62,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         status.text="后置相机 · 运行中";foot.text=Guard.state
         test.text="延时测试";badge.text="守护设置"
         for(b in listOf(photoButton,replay)){b.isEnabled=false;b.alpha=.44f}
-        guardButton.text="守护设置  ·  "+(if(Settings.canDrawOverlays(this))"悬浮窗" else "系统通知")
+        guardButton.text="守护设置  ·  "+(if(Guard.useOverlay(this))"悬浮窗" else "系统通知")
     }
     private fun startGuard(){
         launchGuard=false
@@ -70,7 +70,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         val nm=getSystemService(NotificationManager::class.java)
         Guard.channels(nm)
         if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(Guard.LIVE).importance==0||
-            (!Settings.canDrawOverlays(this)&&nm.getNotificationChannel(Guard.ALERT).importance==0)){
+            (!Guard.useOverlay(this)&&nm.getNotificationChannel(Guard.ALERT).importance==0)){
             Toast.makeText(this,"请先允许守护状态和障碍弹窗通知",Toast.LENGTH_LONG).show()
             runCatching{startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))}
             return
@@ -90,7 +90,14 @@ class MainActivity: ComponentActivity(), SensorEventListener {
             text="点按提醒返回行安";isChecked=prefs.getBoolean("jump",true)
             setOnCheckedChangeListener{_,v->prefs.edit().putBoolean("jump",v).apply()}
         })
-        box.addView(label(if(has)"已开启悬浮窗，可跨应用显示。" else "当前用系统通知，请允许横幅。也可授权悬浮窗。",14))
+        if(has)box.addView(CheckBox(this).apply{
+            text="使用悬浮窗（关闭后改用系统横幅）"
+            isChecked=Guard.useOverlay(this@MainActivity)
+            setOnCheckedChangeListener{_,v->
+                prefs.edit().putBoolean("guardOverlay",v).apply()
+                updateReport()
+            }
+        }) else box.addView(label("当前使用系统横幅，可选用悬浮窗。",14))
         box.addView(button(if(has)"管理悬浮窗权限" else "开启悬浮窗（可选）"){
             runCatching{startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+packageName)))}
                 .onFailure{Toast.makeText(this,"请在系统设置中开启悬浮窗",Toast.LENGTH_SHORT).show()}
@@ -98,17 +105,18 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         box.addView(button("管理通知和振动"){
             Guard.channels(getSystemService(NotificationManager::class.java))
             runCatching{startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE,packageName).putExtra(Settings.EXTRA_CHANNEL_ID,Guard.ALERT))}
+                .putExtra(Settings.EXTRA_APP_PACKAGE,packageName).putExtra(Settings.EXTRA_CHANNEL_ID,Pulse.settingsChannel(getSystemService(NotificationManager::class.java),Guard.useOverlay(this))))}
         },lp(wide,dp(43)).apply{topMargin=dp(6)})
         box.addView(label(Pulse.report(this),13,pine).apply{setPadding(0,dp(8),0,0);settingsReport=this})
-        box.addView(label(if(has)"悬浮窗显示时由行安请求单次振动，仍遵守通知通道设置。"
-            else "系统通知负责振动。请检查「障碍弹窗 · 单次振动」的振动开关。",13).apply{setPadding(0,dp(6),0,0)})
+        box.addView(label("后台由系统通知触发一次振动。点击左下角测试按钮后，切换应用等 5 秒。",13).apply{setPadding(0,dp(6),0,0)})
         val dialog=android.app.AlertDialog.Builder(this).setTitle("后台守护")
             .setView(ScrollView(this).apply{addView(box)})
             .setNegativeButton("关闭",null)
-        if(!Guard.running)dialog.setNeutralButton("试弹窗和振动"){_,_->
+        if(Guard.running)dialog.setNeutralButton("延时测试"){_,_->
+            startService(Intent(this,Guard::class.java).setAction(Guard.TEST))
+        } else dialog.setNeutralButton("试弹窗和振动"){_,_->
             val nm=getSystemService(NotificationManager::class.java)
-            if(!Settings.canDrawOverlays(this) && (!nm.areNotificationsEnabled() || nm.getNotificationChannel(Guard.ALERT).importance==0)){
+            if(!Guard.useOverlay(this) && (!nm.areNotificationsEnabled() || nm.getNotificationChannel(Guard.ALERT).importance==0)){
                 Toast.makeText(this,"请先允许悬浮窗或开启通知",Toast.LENGTH_LONG).show()
             }else startService(Intent(this,Guard::class.java).setAction(Guard.PREVIEW))
         }
@@ -183,7 +191,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         val head=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         head.addView(ImageView(this).apply{setImageResource(R.drawable.mark)},lp(dp(36),dp(36)))
         head.addView(label("  行安",23,ink,true))
-        head.addView(label("  0.5.2",12,0xff48615c.toInt()),lp(0,wrap,1f))
+        head.addView(label("  0.5.3",12,0xff48615c.toInt()),lp(0,wrap,1f))
         mode=prefs.getInt("alert",0)
         badge=button("提醒设置"){if(Guard.running)guardOptions() else options()}.apply{setPadding(dp(14),dp(10),dp(14),dp(10))}
         head.addView(badge)
@@ -272,7 +280,7 @@ class MainActivity: ComponentActivity(), SensorEventListener {
         section("楼梯 · 起点和末端","结合横向边缘和图像分类。反光、侧面或遮挡可能导致漏报，末端提示不能确认最后一级。")
         section("只标注 · 不单独提醒","手机、电脑、书本、餐具、信号灯等。照片检测可查看 80 类模型标签和部分区域推测，不能判断信号灯颜色或是否能通行。")
         section("使用限制","所有画面只在本机处理。未识别到目标不代表安全，请停步操作并自行观察路况。")
-        android.app.AlertDialog.Builder(this).setTitle("识别范围 · 0.5.2")
+        android.app.AlertDialog.Builder(this).setTitle("识别范围 · 0.5.3")
             .setView(ScrollView(this).apply{addView(body)}).setPositiveButton("知道了",null).show()
     }
     private fun idle(message:String="后置相机未开启"){
@@ -395,9 +403,9 @@ class MainActivity: ComponentActivity(), SensorEventListener {
             runCatching{startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))}
                 .onFailure{Toast.makeText(this,"请打开系统的声音与振动设置",Toast.LENGTH_LONG).show()}
         },lp(wide,dp(42)).apply{topMargin=dp(6)})
-        box.addView(button("检查障碍弹窗通知"){
+        box.addView(button("检查后台振动通知"){
             runCatching{startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE,packageName).putExtra(Settings.EXTRA_CHANNEL_ID,Guard.ALERT))}
+                .putExtra(Settings.EXTRA_APP_PACKAGE,packageName).putExtra(Settings.EXTRA_CHANNEL_ID,Pulse.settingsChannel(getSystemService(NotificationManager::class.java),Guard.useOverlay(this))))}
                 .onFailure{Toast.makeText(this,"请打开行安的通知设置",Toast.LENGTH_LONG).show()}
         },lp(wide,dp(42)).apply{topMargin=dp(6)})
         android.app.AlertDialog.Builder(this).setTitle("提醒设置")

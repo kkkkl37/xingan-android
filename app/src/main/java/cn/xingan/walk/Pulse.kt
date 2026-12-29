@@ -56,8 +56,9 @@ object Pulse {
         val msg=when(result){
             Feedback.Result.TEXT_ONLY->"仅文字，未请求振动"
             Feedback.Result.REQUESTED->"已请求一次普通振动"
-            Feedback.Result.MUTED->"通知振动受限，请检查障碍弹窗通知"
-            Feedback.Result.CHANNEL->if(available(c))"通知已发，振动由系统处理" else "通知已发，未检测到振动器"
+            Feedback.Result.MUTED->"通知振动受限，请在守护设置中检查"
+            Feedback.Result.OVERLAY_CHANNEL->"悬浮窗已显示，已向系统请求振动"
+            Feedback.Result.CHANNEL->"系统横幅已请求，振动由系统处理"
             Feedback.Result.FAILED->if(available(c))"振动请求失败" else "未检测到振动器"
             Feedback.Result.POST_FAILED->"发送通知失败，请检查通知权限"
         }
@@ -66,10 +67,19 @@ object Pulse {
         return msg
     }
 
-    fun channelEnabled(nm:NotificationManager):Boolean {
-        val ch=nm.getNotificationChannel(Guard.ALERT)?:return false
-        return nm.areNotificationsEnabled() && ch.importance>=NotificationManager.IMPORTANCE_DEFAULT && ch.shouldVibrate()
+    private fun permitted(nm:NotificationManager,id:String):Boolean {
+        val ch=nm.getNotificationChannel(id)?:return false
+        val group=ch.group
+        if(Build.VERSION.SDK_INT>=28 && group!=null && nm.getNotificationChannelGroup(group)?.isBlocked==true)return false
+        return ch.importance>=NotificationManager.IMPORTANCE_DEFAULT && ch.shouldVibrate()
     }
+
+    fun channelEnabled(nm:NotificationManager,overlay:Boolean)=
+        nm.areNotificationsEnabled() && permitted(nm,Guard.ALERT) &&
+            (!overlay || permitted(nm,Guard.OVERLAY_ALERT))
+
+    fun settingsChannel(nm:NotificationManager,overlay:Boolean)=
+        if(overlay && permitted(nm,Guard.ALERT))Guard.OVERLAY_ALERT else Guard.ALERT
 
     fun report(c:Context):String {
         val nm=c.getSystemService(NotificationManager::class.java)
@@ -85,7 +95,10 @@ object Pulse {
             channel==null || channel.importance==0->"障碍弹窗已关闭"
             !channel.shouldVibrate()->"障碍弹窗的振动已关闭"
             channel.importance<NotificationManager.IMPORTANCE_DEFAULT->"障碍弹窗为静默通知"
-            else->"障碍弹窗允许单次振动"
+            !permitted(nm,Guard.ALERT)->"障碍弹窗通知组已停用"
+            Guard.useOverlay(c) && !permitted(nm,Guard.OVERLAY_ALERT)->"悬浮窗振动已关闭或静默，请点「管理通知和振动」"
+            Guard.useOverlay(c)->"悬浮窗振动已允许 · 单次 0.5 秒"
+            else->"系统横幅振动已允许 · 单次 0.5 秒"
         }
         val filter=when(nm.currentInterruptionFilter){
             NotificationManager.INTERRUPTION_FILTER_ALL->"勿扰关闭"

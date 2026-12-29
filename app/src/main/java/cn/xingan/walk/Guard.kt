@@ -53,6 +53,9 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
         const val LIVE="xing_session"
         private const val PREVIOUS_ALERT="xing_heads_up"
         const val ALERT="xing_heads_up_single"
+        const val OVERLAY_ALERT="xing_overlay_pulse"
+        fun useOverlay(c:Context)=Settings.canDrawOverlays(c) &&
+            c.getSharedPreferences("walk",MODE_PRIVATE).getBoolean("guardOverlay",true)
         const val ON=81
         const val HIT=82
         var running=false
@@ -63,7 +66,22 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
             nm.createNotificationChannel(NotificationChannel(LIVE,"守护状态",NotificationManager.IMPORTANCE_LOW).apply{setShowBadge(false)})
             // Android persists channel timing across application upgrades.
             // Never replace the user's choices on an existing single-pulse channel.
-            if(nm.getNotificationChannel(ALERT)!=null)return
+            if(nm.getNotificationChannel(ALERT)==null)createAlertChannel(nm)
+            // The overlay supplies the banner. DEFAULT avoids a second heads-up.
+            // The original alert channel stays the master mute for both paths.
+            if(nm.getNotificationChannel(OVERLAY_ALERT)==null){
+                val alert=nm.getNotificationChannel(ALERT)?:return
+                nm.createNotificationChannel(NotificationChannel(OVERLAY_ALERT,"悬浮窗振动",NotificationManager.IMPORTANCE_DEFAULT).apply{
+                    description="显示行安悬浮窗时，由系统请求一次振动。"
+                    group=alert.group
+                    lockscreenVisibility=alert.lockscreenVisibility
+                    setShowBadge(false)
+                    setSound(null,null)
+                    vibrationPattern=Pulse.channelTiming
+                })
+            }
+        }
+        private fun createAlertChannel(nm:NotificationManager){
             val prior=nm.getNotificationChannel(PREVIOUS_ALERT)
             val importance=prior?.importance?:NotificationManager.IMPORTANCE_HIGH
             val channel=NotificationChannel(ALERT,"障碍弹窗 · 单次振动",importance).apply{
@@ -204,7 +222,7 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
         val label="行安  ·  "+kind+"，请抬头看路"
         removeBanner()
         main.removeCallbacks(hide)
-        val displayed=Settings.canDrawOverlays(this) && runCatching{
+        val displayed=useOverlay(this) && runCatching{
             val px=resources.displayMetrics.density
             val view=TextView(this).apply{
                 text=label+"\n"+(if(jump)"停步后轻触返回行安" else "提醒将自动关闭")
@@ -219,17 +237,18 @@ class Guard:Service(), LifecycleOwner,SensorEventListener {
             lp.gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;lp.y=(16*px).toInt()
             wm.addView(view,lp);overlay=view;main.postDelayed(hide,3600)
         }.isSuccess
-        // A channel notification already asks Android to play its pattern.
-        // Only an overlay needs a direct request, using notification attributes.
-        val result=Feedback.background(displayed,Pulse.channelEnabled(nm),post={
+        val channel=if(displayed)OVERLAY_ALERT else ALERT
+        val result=Feedback.background(displayed,Pulse.channelEnabled(nm,displayed),post={
             runCatching{
-                val n=Notification.Builder(this,ALERT).setSmallIcon(R.drawable.mark)
+                val n=Notification.Builder(this,channel).setSmallIcon(R.drawable.mark)
                     .setContentTitle(label).setContentText(if(jump)"停步后轻触返回行安" else "请留意前方")
-                    .setAutoCancel(true).setTimeoutAfter(5500).setCategory(Notification.CATEGORY_EVENT)
+                    .setAutoCancel(true).setOnlyAlertOnce(false).setTimeoutAfter(if(displayed)3600L else 5500L)
+                    .setCategory(Notification.CATEGORY_EVENT)
                 if(jump)n.setContentIntent(home())
                 nm.notify(HIT,n.build())
             }.isSuccess
         },request={Pulse.send(this,background=true)})
+        if(kind=="测试提醒")android.util.Log.i("WalkGuard","Feedback test active=$active overlay=$displayed result=$result")
         val message=Pulse.receipt(this,true,result)
         if(kind=="测试提醒" || result==Feedback.Result.POST_FAILED)
             Toast.makeText(this,message,Toast.LENGTH_LONG).show()

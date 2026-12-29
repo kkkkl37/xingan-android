@@ -32,11 +32,21 @@ class FeedbackTest {
         assertEquals(1,posts)
         assertEquals(Feedback.Result.CHANNEL,outcome)
     }
-    @Test fun overlayMakesOneRequest(){
-        var pulses=0
-        val outcome=Feedback.background(true,true,{error("duplicate notification")},{pulses++;true})
-        assertEquals(1,pulses)
-        assertEquals(Feedback.Result.REQUESTED,outcome)
+    @Test fun overlayPostsOneVibratingNotification(){
+        var posts=0
+        val outcome=Feedback.background(true,true,{posts++;true},{error("no second pulse")})
+        assertEquals(1,posts)
+        assertEquals(Feedback.Result.OVERLAY_CHANNEL,outcome)
+    }
+    @Test fun noReportedMotorStillUsesTheNotificationService(){
+        val result=Feedback.background(true,true,{true},{false})
+        assertEquals(Feedback.Result.OVERLAY_CHANNEL,result)
+    }
+    @Test fun failedOverlayPostTriesOneDirectPulse(){
+        val attempts=mutableListOf<String>()
+        val result=Feedback.background(true,true,{attempts.add("post");false},{attempts.add("direct");true})
+        assertEquals(listOf("post","direct"),attempts)
+        assertEquals(Feedback.Result.REQUESTED,result)
     }
     @Test fun mutedChannelAppliesToBothVisualRoutes(){
         for(overlay in listOf(false,true)){
@@ -48,6 +58,6 @@ class FeedbackTest {
     }
     @Test fun errorsAreNotReportedAsSuccess(){
         assertEquals(Feedback.Result.POST_FAILED,Feedback.background(false,true,{false},{error("no pulse")}))
-        assertEquals(Feedback.Result.FAILED,Feedback.background(true,true,{error("no post")},{false}))
+        assertEquals(Feedback.Result.FAILED,Feedback.background(true,true,{false},{false}))
     }
 }
